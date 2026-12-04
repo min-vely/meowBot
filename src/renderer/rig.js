@@ -190,20 +190,37 @@ function head(s, part = 'fur') {
       const pr = ((big ? 1.95 : 2.65) * er / 6.4 + 0.4) * (CH.pupilK || 1); // startled pupils stay smaller than normal
       const look = big ? 0 : Math.sin(Date.now() / 2300) * 1.2;
       const ex = CH.eyeX;
-      // Closing = an upper eyelid sliding down over the eye (the eye itself keeps its size),
-      // so the pupil sinks under the lid instead of leaving a blank white eye.
+      // Closing: a fur-coloured upper lid slides down over the eye. The lid edge is a soft ∩ curve
+      // (sleepy, not glaring), the eye outline is only drawn below the lid, the lid itself has no
+      // outline (it just looks like fur), and the white + pupil stay visible under it.
       const open = Math.min(1, e);
-      const lidY = -1 - RY + 2 * RY * (1 - open);
-      const py = -0.4 + (1 - open) * RY * 0.45;
-      eyes = [-ex, ex].map((x, i) => `<defs><clipPath id="eyeClip${i}"><ellipse cx="${x}" cy="-1" rx="${f(R)}" ry="${f(RY)}"/></clipPath></defs>
-        <ellipse cx="${x}" cy="-1" rx="${f(R)}" ry="${f(RY)}" fill="#fff"/>
+      const cy = -1;
+      const half = open < 0.999;
+      const lidY = cy - RY + 2 * RY * (1 - open);              // lid height at the eye's sides
+      const bulge = half ? RY * 0.32 * Math.min(1, (1 - open) * 2.5) : 0; // ∩: middle sits higher
+      const ctrlY = lidY - 2 * bulge;                              // quadratic control → peak = lidY - bulge
+      const visTop = Math.max(lidY - bulge, cy - RY), visH = cy + RY - visTop;
+      const prV = Math.min(pr, visH * 0.46);
+      const py = half ? Math.min(cy + RY - prV - 0.6, (visTop + cy + RY) / 2 + 0.8) : -0.4;
+      const lidHalfW = half ? R * Math.sqrt(Math.max(0, 1 - ((lidY - cy) / RY) ** 2)) : 0;
+      const sw = f(OL * 0.75);
+      eyes = [-ex, ex].map((x, i) => {
+        const L = x - R - 4, Rr = x + R + 4;
+        const above = `M${f(L)} ${f(cy - RY - 4)} L${f(Rr)} ${f(cy - RY - 4)} L${f(Rr)} ${f(lidY)} Q${f(x)} ${f(ctrlY)} ${f(L)} ${f(lidY)} Z`;
+        const below = `M${f(L)} ${f(lidY)} Q${f(x)} ${f(ctrlY)} ${f(Rr)} ${f(lidY)} L${f(Rr)} ${f(cy + RY + 4)} L${f(L)} ${f(cy + RY + 4)} Z`;
+        return `<defs>
+          <clipPath id="eyeClip${i}"><ellipse cx="${x}" cy="${cy}" rx="${f(R)}" ry="${f(RY)}"/></clipPath>
+          <clipPath id="belowLid${i}"><path d="${half ? below : `M${f(L)} ${f(cy - RY - 4)} H${f(Rr)} V${f(cy + RY + 4)} H${f(L)} Z`}"/></clipPath>
+        </defs>
         <g clip-path="url(#eyeClip${i})">
-          <circle cx="${f(x + 0.6 + look)}" cy="${f(py)}" r="${f(pr)}" fill="${C.ink}"/>
+          <rect x="${f(x - R)}" y="${f(cy - RY)}" width="${f(2 * R)}" height="${f(2 * RY)}" fill="#fff"/>
+          <circle cx="${f(x + 0.6 + look * open)}" cy="${f(py)}" r="${f(prV)}" fill="${C.ink}"/>
           ${open > 0.6 ? `<circle cx="${f(x + 1.8 + look)}" cy="${f(py - 1.6)}" r="1" fill="#fff"/>` : ''}
-          ${open < 0.999 ? `<rect x="${f(x - R - 2)}" y="${f(-1 - RY - 2)}" width="${f(2 * R + 4)}" height="${f(lidY + 1 + RY + 2)}" fill="${C.tabby}"/>
-          <path d="M${f(x - R - 1)} ${f(lidY)} Q${f(x)} ${f(lidY + 1.6)} ${f(x + R + 1)} ${f(lidY)}" fill="none" stroke="${C.ink}" stroke-width="${f(OL * 0.7)}" stroke-linecap="round"/>` : ''}
+          ${half ? `<path d="${above}" fill="${C.tabby}"/>` : ''}
         </g>
-        <ellipse cx="${x}" cy="-1" rx="${f(R)}" ry="${f(RY)}" fill="none" stroke="${C.ink}" stroke-width="${f(OL * 0.75)}"/>`).join('');
+        <g clip-path="url(#belowLid${i})"><ellipse cx="${x}" cy="${cy}" rx="${f(R)}" ry="${f(RY)}" fill="none" stroke="${C.ink}" stroke-width="${sw}"/></g>
+        ${half ? `<path d="M${f(x - lidHalfW)} ${f(lidY)} Q${f(x)} ${f(ctrlY)} ${f(x + lidHalfW)} ${f(lidY)}" fill="none" stroke="${C.ink}" stroke-width="${sw}" stroke-linecap="round"/>` : ''}`;
+      }).join('');
     } else if (false) {
       // startled: round white eyes with tiny pupils
       eyes = [-14, 14].map((x) => `<circle cx="${x}" cy="0" r="${f(7 * Math.min(1, e))}" fill="#fff" stroke="${C.ink}" stroke-width="2.2"/>
