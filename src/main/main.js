@@ -111,6 +111,8 @@ function mrEvent(kind, project, mr) {
   };
 }
 
+const sessionPrimed = {}; // project key -> baseline taken in this run
+
 async function pollProject(project) {
   const enc = encodeURIComponent(project.path);
   const [opened, merged] = await Promise.all([
@@ -119,7 +121,9 @@ async function pollProject(project) {
   ]);
   const seenOpened = new Set(state.opened[project.key] || []);
   const seenMerged = new Set(state.merged[project.key] || []);
-  const first = !state.initialized[project.key];
+  // The first successful poll after launch only records a baseline: anything that happened
+  // while the app was closed is absorbed silently. Only changes seen while running are reported.
+  const first = !sessionPrimed[project.key];
   const events = [];
 
   // Head commit per open MR: when it changes, new commits were pushed (or the branch was rebased).
@@ -130,7 +134,7 @@ async function pollProject(project) {
     if (!seenOpened.has(mr.iid)) {
       if (!first) events.push(mrEvent('opened', project, mr));
       seenOpened.add(mr.iid);
-    } else if (prevHeads && prevHeads[mr.iid] && mr.sha && prevHeads[mr.iid] !== mr.sha) {
+    } else if (!first && prevHeads && prevHeads[mr.iid] && mr.sha && prevHeads[mr.iid] !== mr.sha) {
       events.push(mrEvent('updated', project, mr));
     }
     heads[mr.iid] = mr.sha;
@@ -146,6 +150,7 @@ async function pollProject(project) {
   state.opened[project.key] = [...seenOpened].slice(-300);
   state.merged[project.key] = [...seenMerged].slice(-300);
   state.initialized[project.key] = true;
+  sessionPrimed[project.key] = true;
   return { events, openCount: opened.length };
 }
 
@@ -159,6 +164,7 @@ async function poll() {
       try {
         const { events, openCount } = await pollProject(project);
         counts[project.key] = openCount;
+        dlog('poll', project.key, { events: events.map((e) => `${e.kind}!${e.iid}`) });
         for (const ev of events) {
           send('mr-event', ev);
           notify(ev);
