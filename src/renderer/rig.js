@@ -186,11 +186,24 @@ function head(s, part = 'fur') {
     } else if (s.pupil > 0.85 || CH.eyes === 'ring') {
       const big = s.pupil > 0.85;
       const er = CH.eyeR || 6.4;
-      const r = (big ? er * 1.18 : er) * Math.min(1, e + 0.1), pr = (big ? 1.95 : 2.65) * er / 6.4; // normal pupils bigger; startled (drag/MR) still smaller than normal
+      const R = big ? er * 1.18 : er, RY = R * 1.06;
+      const pr = ((big ? 1.95 : 2.65) * er / 6.4 + 0.4) * (CH.pupilK || 1); // startled pupils stay smaller than normal
       const look = big ? 0 : Math.sin(Date.now() / 2300) * 1.2;
       const ex = CH.eyeX;
-      eyes = [-ex, ex].map((x) => `<ellipse cx="${x}" cy="-1" rx="${f(big ? er * 1.18 : er)}" ry="${f(r * 1.06)}" fill="#fff" stroke="${C.ink}" stroke-width="${f(OL * 0.75)}"/>
-        ${e > 0.3 ? `<circle cx="${f(x + 0.6 + look)}" cy="-0.4" r="${f((pr + 0.4) * (CH.pupilK || 1))}" fill="${C.ink}"/><circle cx="${f(x + 1.8 + look)}" cy="-2" r="1" fill="#fff"/>` : ''}`).join('');
+      // Closing = an upper eyelid sliding down over the eye (the eye itself keeps its size),
+      // so the pupil sinks under the lid instead of leaving a blank white eye.
+      const open = Math.min(1, e);
+      const lidY = -1 - RY + 2 * RY * (1 - open);
+      const py = -0.4 + (1 - open) * RY * 0.45;
+      eyes = [-ex, ex].map((x, i) => `<defs><clipPath id="eyeClip${i}"><ellipse cx="${x}" cy="-1" rx="${f(R)}" ry="${f(RY)}"/></clipPath></defs>
+        <ellipse cx="${x}" cy="-1" rx="${f(R)}" ry="${f(RY)}" fill="#fff"/>
+        <g clip-path="url(#eyeClip${i})">
+          <circle cx="${f(x + 0.6 + look)}" cy="${f(py)}" r="${f(pr)}" fill="${C.ink}"/>
+          ${open > 0.6 ? `<circle cx="${f(x + 1.8 + look)}" cy="${f(py - 1.6)}" r="1" fill="#fff"/>` : ''}
+          ${open < 0.999 ? `<rect x="${f(x - R - 2)}" y="${f(-1 - RY - 2)}" width="${f(2 * R + 4)}" height="${f(lidY + 1 + RY + 2)}" fill="${C.tabby}"/>
+          <path d="M${f(x - R - 1)} ${f(lidY)} Q${f(x)} ${f(lidY + 1.6)} ${f(x + R + 1)} ${f(lidY)}" fill="none" stroke="${C.ink}" stroke-width="${f(OL * 0.7)}" stroke-linecap="round"/>` : ''}
+        </g>
+        <ellipse cx="${x}" cy="-1" rx="${f(R)}" ry="${f(RY)}" fill="none" stroke="${C.ink}" stroke-width="${f(OL * 0.75)}"/>`).join('');
     } else if (false) {
       // startled: round white eyes with tiny pupils
       eyes = [-14, 14].map((x) => `<circle cx="${x}" cy="0" r="${f(7 * Math.min(1, e))}" fill="#fff" stroke="${C.ink}" stroke-width="2.2"/>

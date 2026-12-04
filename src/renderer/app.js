@@ -152,6 +152,16 @@ async function lieDown(c) {
 }
 
 // ---------- idle activities ----------
+// Rolling share of time spent asleep over roughly the last 30 minutes.
+const SLEEP_TAU = 30 * 60;
+let sleepAcc = 0, timeAcc = 0;
+function trackSleep(dt) {
+  const k = Math.exp(-dt / SLEEP_TAU);
+  sleepAcc = sleepAcc * k + (posture === 'sleep' ? dt : 0);
+  timeAcc = timeAcc * k + dt;
+}
+function sleepShare() { return timeAcc > 60 ? sleepAcc / timeAcc : 0.6; }
+
 const ACTIVITIES = [
   { name: 'nap', w: 3 }, { name: 'sit', w: 3 }, { name: 'groom', w: 2 }, { name: 'walk', w: 4 }, { name: 'loaf', w: 2 },
 ];
@@ -223,12 +233,15 @@ async function idleLoop() {
     if (posture !== 'sleep') await resetFace(c, 500);
     else await c.to({ puff: 0, earOut: 0, pupil: FACE.pupil }, 500);
     for (;;) {
-      let opts = ACTIVITIES.filter((a) => a.name !== lastActivity);
+      // Napping weight follows how much the cat actually slept recently (target ~70%).
+      const share = sleepShare();
+      const napW = share < 0.65 ? 24 : share < 0.72 ? 12 : share < 0.78 ? 4 : 0.5;
+      let opts = ACTIVITIES.map((a) => (a.name === 'nap' ? { ...a, w: napW } : a)).filter((a) => a.name !== lastActivity);
       if (posture === 'sleep') opts = opts.filter((a) => a.name !== 'groom'); // wake into something gentle
       let r = Math.random() * opts.reduce((n, a) => n + a.w, 0);
       const a = opts.find((o) => (r -= o.w) <= 0) || opts[0];
       lastActivity = a.name;
-      if (a.name === 'nap') { await goTo(c, 'sleep'); await hold(c, rand(40, 110) * 1000); }
+      if (a.name === 'nap') { await goTo(c, 'sleep'); await hold(c, rand(90, 200) * 1000); }
       else if (a.name === 'sit') { await goTo(c, 'sit'); await hold(c, rand(8, 18) * 1000); }
       else if (a.name === 'loaf') { await goTo(c, 'loaf'); await hold(c, rand(10, 25) * 1000); }
       else if (a.name === 'groom') { await groom(c); await hold(c, rand(3, 6) * 1000); }
@@ -393,6 +406,7 @@ function frame(now) {
     if (p >= 1) { tweens.splice(i, 1); tw.resolve(); }
   }
 
+  trackSleep(dt);
   if (S.gait > 0.01) phase = (phase + dt / GAIT_PERIOD) % 1;
   if (walk) {
     if (walk.id !== runId) { walk = null; }
@@ -566,4 +580,4 @@ if (qs.get('pose')) {
   idleLoop();
 }
 requestAnimationFrame(frame);
-window.__meow = { S, run, goTo, turn, groom, walkAround, reactMerged, reactOpened, onMrEvent, get posture() { return posture; }, set posture(v) { posture = v; } };
+window.__meow = { sleepShare, S, run, goTo, turn, groom, walkAround, reactMerged, reactOpened, onMrEvent, get posture() { return posture; }, set posture(v) { posture = v; } };
