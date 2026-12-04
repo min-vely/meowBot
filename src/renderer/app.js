@@ -236,6 +236,29 @@ function reactOpened(ev) {
   }, 0.45).then(resumeIdleSoon);
 }
 
+// New commits on an open MR: a little "..." bubble over the head and a curious look.
+const thinkEl = document.getElementById('think');
+let thinkUntil = 0;
+function showThink(ms = 6000) {
+  thinkUntil = performance.now() + ms;
+  thinkEl.classList.add('show');
+}
+function reactUpdated() {
+  showThink();
+  if (posture === 'sleep') {
+    // don't wake up: peek with one sleepy eye, then back to sleep
+    run(async (c) => { await c.to({ eye: 0.35, ear: 0.5 }, 400); await c.wait(1600); await c.to({ eye: 0, ear: 0 }, 900); }).then(resumeIdleSoon);
+    return;
+  }
+  run(async (c) => {
+    await c.to({ gait: 0, ear: 0.7, pupil: 0.75, headRot: 12 }, 350);
+    await c.wait(900);
+    await c.to({ headRot: -6 }, 500);
+    await c.wait(1400);
+    await resetFace(c, 600);
+  }, 0.8).then(resumeIdleSoon);
+}
+
 function reactMerged() {
   run(async (c) => {
     await c.to({ gait: 0 }, 150);
@@ -384,6 +407,14 @@ function frame(now) {
     lastDraw = now;
   }
   maybeZzz(now);
+  if (thinkEl.classList.contains('show')) {
+    if (now > thinkUntil) thinkEl.classList.remove('show');
+    else {
+      const h = headPx();
+      thinkEl.style.left = `${h.x - thinkEl.offsetWidth / 2 + 6}px`;
+      thinkEl.style.top = `${h.y - 34 * h.k - thinkEl.offsetHeight - 4}px`;
+    }
+  }
   requestAnimationFrame(frame);
 }
 
@@ -397,7 +428,7 @@ function renderBubble(message) {
   const rows = pending.slice(0, MAX_SHOWN).map((ev, i) => `
     <div class="mr" data-i="${i}" title="${esc(ev.projectName)} !${ev.iid} — ${esc(ev.title)}&#10;${esc(ev.kind === 'merged' ? `merged by ${ev.mergedBy || '?'}` : `by ${ev.author || '?'}`)}">
       <span class="tag ${esc(ev.project)}">${esc(ev.project)}</span>
-      <span class="kind ${ev.kind}">${ev.kind === 'merged' ? '머지' : '새 MR'} !${ev.iid}</span>
+      <span class="kind ${ev.kind}">${KIND_LABEL[ev.kind] || ev.kind} !${ev.iid}</span>
       <span class="title">${esc(ev.title)}</span>
     </div>`).join('');
   const more = pending.length > MAX_SHOWN ? `<div class="more">+${pending.length - MAX_SHOWN}개 더</div>` : '';
@@ -413,10 +444,19 @@ listEl.addEventListener('click', (e) => {
 });
 bubble.querySelector('.close').addEventListener('click', () => { pending.length = 0; renderBubble(); });
 
+const KIND_LABEL = { opened: '새 MR', merged: '머지', updated: '새 커밋' };
+
 function onMrEvent(ev) {
+  // A merge or another push supersedes an earlier "new commits" row for the same MR.
+  for (let i = pending.length - 1; i >= 0; i--) {
+    const p = pending[i];
+    if (p.kind === 'updated' && p.project === ev.project && p.iid === ev.iid) pending.splice(i, 1);
+  }
   pending.unshift(ev);
   renderBubble();
-  if (ev.kind === 'merged') reactMerged(); else reactOpened(ev);
+  if (ev.kind === 'merged') reactMerged();
+  else if (ev.kind === 'updated') reactUpdated();
+  else reactOpened(ev);
 }
 
 // ---------- petting & dragging ----------
@@ -471,6 +511,7 @@ setIgnore(true);
 
 // ---------- wiring ----------
 if (api.onMrEvent) api.onMrEvent(onMrEvent);
+if (api.onClearBubbles) api.onClearBubbles(() => { pending.length = 0; renderBubble(); thinkEl.classList.remove('show'); });
 if (api.getInfo) api.getInfo().then((i) => setChar(i.character));
 if (api.onSetChar) api.onSetChar((c) => { setChar(c); bounce('hop'); });
 if (api.onForcePose) {

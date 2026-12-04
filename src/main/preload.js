@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('meow', {
   onMrEvent: (cb) => ipcRenderer.on('mr-event', (_e, ev) => cb(ev)),
   onStatus: (cb) => ipcRenderer.on('status', (_e, s) => cb(s)),
   onSetChar: (cb) => ipcRenderer.on('set-char', (_e, c) => cb(c)),
+  onClearBubbles: (cb) => ipcRenderer.on('clear-bubbles', () => cb()),
   onForcePose: (cb) => ipcRenderer.on('force-pose', (_e, p) => cb(p)),
   dragStart: (grab) => ipcRenderer.send('drag-start', grab),
   dragMove: (dx, dy) => ipcRenderer.send('drag-move', { dx, dy }),

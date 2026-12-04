@@ -20,7 +20,7 @@ const config = loadConfig();
 
 // ---------- persisted state (seen MR iids) ----------
 const statePath = () => path.join(app.getPath('userData'), 'mr-state.json');
-let state = { initialized: {}, opened: {}, merged: {}, winPos: null, character: 'cheese' };
+let state = { initialized: {}, opened: {}, merged: {}, heads: {}, winPos: null, character: 'cheese' };
 function loadState() {
   try { state = Object.assign(state, JSON.parse(fs.readFileSync(statePath(), 'utf8'))); } catch {}
 }
@@ -122,12 +122,20 @@ async function pollProject(project) {
   const first = !state.initialized[project.key];
   const events = [];
 
+  // Head commit per open MR: when it changes, new commits were pushed (or the branch was rebased).
+  if (!state.heads) state.heads = {};
+  const prevHeads = state.heads[project.key];
+  const heads = {};
   for (const mr of opened) {
     if (!seenOpened.has(mr.iid)) {
       if (!first) events.push(mrEvent('opened', project, mr));
       seenOpened.add(mr.iid);
+    } else if (prevHeads && prevHeads[mr.iid] && mr.sha && prevHeads[mr.iid] !== mr.sha) {
+      events.push(mrEvent('updated', project, mr));
     }
+    heads[mr.iid] = mr.sha;
   }
+  state.heads[project.key] = heads; // only currently-open MRs are tracked
   for (const mr of merged) {
     if (!seenMerged.has(mr.iid)) {
       if (!first) events.push(mrEvent('merged', project, mr));
@@ -168,7 +176,7 @@ async function poll() {
 }
 
 function notify(ev) {
-  if (!Notification.isSupported()) return;
+  if (!Notification.isSupported() || ev.kind === 'updated') return; // commits are frequent: bubble only
   const verb = ev.kind === 'merged' ? '머지됨 🎉' : '새 MR 🐾';
   const n = new Notification({ title: `[${ev.project}] !${ev.iid} ${verb}`, body: ev.title, silent: true });
   n.on('click', () => shell.openExternal(ev.url));
@@ -190,7 +198,10 @@ function buildMenu() {
       label: '테스트',
       submenu: [
         { label: '새 MR 이벤트', click: () => send('mr-event', { kind: 'opened', project: config.projects[0].key, projectName: config.projects[0].name, iid: 0, title: '테스트용 새 MR', author: 'meow', url: projectUrl(config.projects[0], 'opened') }) },
+        { label: '새 커밋 이벤트', click: () => send('mr-event', { kind: 'updated', project: config.projects[0].key, projectName: config.projects[0].name, iid: 0, title: '테스트용 새 커밋', author: 'meow', url: projectUrl(config.projects[0], 'opened') }) },
         { label: '머지 이벤트', click: () => send('mr-event', { kind: 'merged', project: (config.projects[1] || config.projects[0]).key, projectName: (config.projects[1] || config.projects[0]).name, iid: 0, title: '테스트용 머지', mergedBy: 'meow', url: projectUrl(config.projects[1] || config.projects[0], 'merged') }) },
+        { label: '말풍선 모두 지우기', click: () => send('clear-bubbles') },
+        { type: 'separator' },
         { label: '재우기', click: () => send('force-pose', 'sleep') },
         { label: '그루밍', click: () => send('force-pose', 'groom') },
         { label: '산책', click: () => send('force-pose', 'walk') },
