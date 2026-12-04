@@ -1,0 +1,16 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('meow', {
+  onMrEvent: (cb) => ipcRenderer.on('mr-event', (_e, ev) => cb(ev)),
+  onStatus: (cb) => ipcRenderer.on('status', (_e, s) => cb(s)),
+  onSetChar: (cb) => ipcRenderer.on('set-char', (_e, c) => cb(c)),
+  onForcePose: (cb) => ipcRenderer.on('force-pose', (_e, p) => cb(p)),
+  dragStart: (grab) => ipcRenderer.send('drag-start', grab),
+  dragMove: (dx, dy) => ipcRenderer.send('drag-move', { dx, dy }),
+  dragEnd: () => ipcRenderer.send('drag-end'),
+  openUrl: (url) => ipcRenderer.send('open-url', url),
+  contextMenu: () => ipcRenderer.send('context-menu'),
+  setIgnoreMouse: (ignore) => ipcRenderer.send('set-ignore-mouse', ignore),
+  getGeom: () => ipcRenderer.invoke('get-geom'),
+  getInfo: () => ipcRenderer.invoke('get-info'),
+});

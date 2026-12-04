@@ -1,0 +1,57 @@
+# meow 🐱
+
+GitLab MR을 지켜보는 데스크톱 고양이 위젯이에요. 항상 화면 맨 위에 떠 있어요.
+설정한 GitLab 프로젝트들에 새 MR이 올라오거나 머지되면 고양이가 반응해요.
+
+## 설정
+
+```bash
+cp config/config.example.json config/config.json   # 그리고 gitlabHost와 projects를 채워요
+```
+
+`config/config.json`은 git에 올라가지 않아요. 토큰은 `glab auth login --hostname <host>`로 로그인해 두면
+실행 스크립트가 알아서 가져와요.
+
+## 실행
+
+```bash
+./scripts/run-windows.sh
+```
+
+WSL에서 실행하면 코드를 `%LOCALAPPDATA%\meow`로 복사한 뒤 Windows용 Electron으로 띄워요.
+WSL 창은 Windows 앱 위에 항상 떠 있게 할 수 없어서 이렇게 해요.
+GitLab 토큰은 `glab`에 저장된 것을 환경변수로만 넘기고, 디스크에는 저장하지 않아요.
+
+- 첫 실행 때 Windows 쪽에 Electron을 설치해요(`npm install`).
+- 코드를 고친 뒤 다시 실행하면 기존 창을 닫고 새로 띄워요.
+- `MEOW_DEBUG=1 ./scripts/run-windows.sh`로 실행하면 창 이동 로그를 `%APPDATA%\meow\meow.log`에 남겨요.
+
+## 사용법
+
+| 동작 | 결과 |
+| --- | --- |
+| 클릭 | 쓰다듬기 (하트) |
+| 드래그 | 옮기기 (꼬리펑, 마징가귀) |
+| 우클릭 | 메뉴: MR 목록 열기, 캐릭터 변경, 테스트 반응, 위치 초기화, 종료 |
+| 말풍선 클릭 | 해당 MR 열기 |
+| 리본 색 | 🟢 GitLab 정상 / 🔴 오류 / ⚪ 첫 조회 전 (고양이에 마우스를 올리면 상세 정보) |
+
+## 구조
+
+```
+config/config.example.json   GitLab 주소, 조회 주기, 대상 프로젝트
+                             (덮어쓰려면 같은 폴더에 config.json을 만들어요. git에는 올라가지 않아요.)
+assets/                      트레이 아이콘
+scripts/run-windows.sh       WSL에서 Windows로 복사하고 실행
+src/main/main.js             Electron 메인 프로세스: 창, 트레이/메뉴, GitLab 조회, 드래그와 걷기 이동
+src/main/preload.js          메인과 화면 사이 IPC 연결
+src/renderer/rig.js          고양이 그리기: 포즈 파라미터를 SVG로 바꿔요. 캐릭터별 색과 비율(CHARS)이 여기 있어요.
+src/renderer/app.js          고양이 행동: 포즈 보간, 자세 전이 그래프, 걷기, MR 반응, 말풍선
+src/renderer/style.css       말풍선과 효과(Zzz, 하트, 색종이) 스타일
+```
+
+## MR 감지 방식
+
+1분마다 프로젝트별로 열린 MR과 최근 머지된 MR을 조회해요.
+처음 보는 iid가 나오면 이벤트로 처리해요. 첫 실행 때는 현재 목록을 기준값으로 저장만 하고
+알림은 보내지 않아요. 확인한 iid는 `%APPDATA%\meow\mr-state.json`에 저장돼요.

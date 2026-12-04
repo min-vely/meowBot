@@ -1,0 +1,482 @@
+// Haku's brain: smooth tweens between rig poses, a posture graph so every change
+// goes through natural in-between motions, walking around the screen, and MR reactions.
+const { POSES, FACE, EXTRA, renderCat, STRIDE, setChar } = window.Rig;
+const qsChar = new URLSearchParams(location.search).get('char');
+if (qsChar) setChar(qsChar);
+const catEl = document.getElementById('cat');
+const stage = document.getElementById('stage');
+const bubble = document.getElementById('bubble');
+const listEl = document.getElementById('list');
+const api = window.meow || {}; // empty when previewed in a plain browser
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const easeIO = (p) => 0.5 - Math.cos(Math.PI * p) / 2;
+const easeOut = (p) => 1 - (1 - p) * (1 - p);
+
+// ---------- state & tweening ----------
+const S = { ...POSES.sit, ...FACE, ...EXTRA };
+let posture = 'sit';
+const tweens = [];
+
+function anim(target, ms, ease = easeIO) {
+  return new Promise((resolve) => {
+    const from = {};
+    for (const k in target) from[k] = S[k];
+    for (const tw of tweens) for (const k in target) delete tw.to[k];
+    tweens.push({ from, to: { ...target }, t0: performance.now(), ms: Math.max(1, ms), ease, resolve });
+  });
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Cancelable scripts: starting a new run invalidates awaits of the previous one.
+class Cancel extends Error {}
+let runId = 0;
+function ctx(id, speed = 1) {
+  const guard = () => { if (id !== runId) throw new Cancel(); };
+  return {
+    speed,
+    to: async (target, ms, ease) => { await anim(target, ms * speed, ease); guard(); },
+    pose: async (name, ms, extra = {}, ease) => { await anim({ ...POSES[name], ...extra }, ms * speed, ease); guard(); },
+    wait: async (ms) => { await sleep(ms * speed); guard(); },
+    guard,
+  };
+}
+function run(fn, speed = 1) {
+  const id = ++runId;
+  walk = null;
+  return fn(ctx(id, speed)).catch((e) => { if (!(e instanceof Cancel)) console.error(e); });
+}
+
+// ---------- posture graph ----------
+const EDGES = {
+  sleep: { loaf: wakeUp },
+  loaf: { sleep: doze, stand: stretchUp, sit: async (c) => { await c.pose('sit', 1100, { eye: 1 }); } },
+  sit: { stand: async (c) => { await c.pose('stand', 900); }, loaf: async (c) => { await c.pose('loaf', 1300); } },
+  stand: { sit: async (c) => { await c.pose('sit', 1000); }, loaf: lieDown },
+};
+
+function path(from, to) {
+  const q = [[from]];
+  const seen = new Set([from]);
+  while (q.length) {
+    const p = q.shift();
+    const last = p[p.length - 1];
+    if (last === to) return p;
+    for (const n of Object.keys(EDGES[last] || {})) if (!seen.has(n)) { seen.add(n); q.push([...p, n]); }
+  }
+  return [from];
+}
+async function goTo(c, target) {
+  const p = path(posture, target);
+  for (let i = 1; i < p.length; i++) {
+    await EDGES[p[i - 1]][p[i]](c);
+    posture = p[i];
+  }
+}
+
+async function wakeUp(c) {
+  const fast = c.speed < 0.7;
+  if (fast) {
+    await c.to({ eye: 1, pupil: 0.9, ear: 1 }, 300);
+    await c.pose('loaf', 600, { eye: 1 });
+    return;
+  }
+  await c.wait(400);
+  await c.to({ eye: 0.3 }, 600); await c.to({ eye: 0 }, 400); await c.wait(700);
+  await c.to({ eye: 0.45 }, 700); await c.to({ eye: 0.12 }, 350); await c.wait(300);
+  await Promise.all([c.pose('loaf', 1800), c.to({ eye: 0.6 }, 900)]);
+  await c.to({ mouth: 1, eye: 0.05, ear: -0.4 }, 700); await c.wait(900);
+  await c.to({ mouth: 0, eye: 0.8, ear: 0 }, 600);
+}
+async function doze(c) {
+  await Promise.all([c.pose('curl', 2000), c.to({ eye: 0.55 }, 1200)]);
+  await c.wait(900);
+  await c.to({ eye: 0.2 }, 1200); await c.to({ eye: 0.45 }, 600); await c.wait(500);
+  await c.to({ eye: 0 }, 1800);
+  S.tailSway = 0.3;
+}
+async function stretchUp(c) {
+  S.tailSway = 1;
+  if (c.speed < 0.7) { await c.pose('stand', 700, { eye: 1 }); return; }
+  await c.pose('crouch', 800);
+  await Promise.all([c.pose('stretch', 1400), c.to({ eye: 0.1, mouth: 0.9 }, 1200)]);
+  await c.wait(1300);
+  await c.to({ mouth: 0, eye: 0.7 }, 500);
+  await c.pose('stand', 1200, { eye: 1 });
+}
+async function lieDown(c) {
+  await c.pose('crouch', 800);
+  await c.pose('loaf', 1000);
+}
+
+// ---------- idle activities ----------
+const ACTIVITIES = [
+  { name: 'nap', w: 3 }, { name: 'sit', w: 3 }, { name: 'groom', w: 2 }, { name: 'walk', w: 4 }, { name: 'loaf', w: 2 },
+];
+let lastActivity = null;
+
+async function hold(c, ms) {
+  const end = performance.now() + ms;
+  while (performance.now() < end) {
+    await c.wait(rand(1800, 4000));
+    if (posture === 'sleep') continue;
+    const r = Math.random();
+    if (r < 0.3) { await c.to({ headRot: rand(-10, 10) }, 900); }
+    else if (r < 0.5) { await c.to({ headRot: 0 }, 800); }
+    else if (r < 0.65) { await c.to({ eye: 0.15 }, 600); await c.wait(500); await c.to({ eye: 1 }, 500); } // slow blink = "I love you"
+    else if (r < 0.75) { await c.to({ ear: -0.6 }, 120); await c.to({ ear: 0 }, 200); } // ear twitch
+  }
+}
+
+async function groom(c) {
+  await goTo(c, 'sit');
+  const lift = { fnx: S.headX + 4, fny: S.headY + 22 };
+  await Promise.all([c.to({ ...lift, headRot: 14, eye: 0 }, 700), c.to({ headY: POSES.sit.headY + 4 }, 700)]);
+  S.tongue = 1;
+  for (let i = 0; i < 5; i++) {
+    await c.to({ fny: lift.fny - 3, headRot: 18 }, 280);
+    await c.to({ fny: lift.fny + 1, headRot: 12 }, 280);
+  }
+  S.tongue = 0;
+  // wipe the face with the licked paw
+  for (let i = 0; i < 3; i++) {
+    await c.to({ fnx: S.headX + 10, fny: S.headY - 2, headRot: -6 }, 380);
+    await c.to({ fnx: lift.fnx, fny: lift.fny, headRot: 10 }, 380);
+  }
+  await c.pose('sit', 800, { eye: 1 });
+}
+
+// Walking moves the whole window along the screen.
+let walk = null; // { remaining, dir }
+async function walkAround(c) {
+  await goTo(c, 'stand');
+  const legs = Math.floor(rand(1, 4));
+  for (let i = 0; i < legs; i++) {
+    const g = api.getGeom ? await api.getGeom() : { x: 500, minX: 0, maxX: 1000 };
+    c.guard();
+    let target = rand(g.minX, g.maxX);
+    if (Math.abs(target - g.x) < 80) target = g.x + (target > g.x ? 150 : -150);
+    target = Math.max(g.minX, Math.min(g.maxX, target));
+    const dir = target > g.x ? 1 : -1;
+    if (dir !== Math.sign(S.dir)) await turn(c, dir);
+    await c.to({ gait: 1, headRot: 0 }, 350);
+    await new Promise((resolve) => { walk = { remaining: Math.abs(target - g.x), dir, resolve, id: runId }; });
+    c.guard();
+    await c.to({ gait: 0 }, 400);
+    api.dragEnd && api.dragEnd();
+    await c.wait(rand(1500, 4000));
+    if (Math.random() < 0.35) { await c.to({ headRot: rand(-12, 12) }, 700); await c.wait(1200); await c.to({ headRot: 0 }, 600); }
+  }
+}
+async function turn(c, dir) {
+  await c.to({ dir: dir * 0.05 }, 220, easeIO);
+  await c.to({ dir }, 260, easeOut);
+}
+
+async function idleLoop() {
+  await run(async (c) => {
+    for (;;) {
+      let opts = ACTIVITIES.filter((a) => a.name !== lastActivity);
+      if (posture === 'sleep') opts = opts.filter((a) => a.name !== 'groom'); // wake into something gentle
+      let r = Math.random() * opts.reduce((n, a) => n + a.w, 0);
+      const a = opts.find((o) => (r -= o.w) <= 0) || opts[0];
+      lastActivity = a.name;
+      if (a.name === 'nap') { await goTo(c, 'sleep'); await hold(c, rand(40, 110) * 1000); }
+      else if (a.name === 'sit') { await goTo(c, 'sit'); await hold(c, rand(8, 18) * 1000); }
+      else if (a.name === 'loaf') { await goTo(c, 'loaf'); await hold(c, rand(10, 25) * 1000); }
+      else if (a.name === 'groom') { await groom(c); await hold(c, rand(3, 6) * 1000); }
+      else if (a.name === 'walk') { await walkAround(c); }
+    }
+  });
+}
+
+// ---------- reactions ----------
+async function resetFace(c, ms = 500) { S.tongue = 0; await c.to({ ...FACE, headRot: 0 }, ms); }
+
+function reactOpened(ev) {
+  run(async (c) => {
+    await c.to({ gait: 0 }, 150);
+    if (posture === 'sleep' || posture === 'loaf') {
+      await c.to({ eye: 1, pupil: 1, ear: 1 }, 250);
+      await goTo(c, 'sit');
+    }
+    await c.to({ eye: 1, pupil: 1, ear: 1, mouth: 0.5, headRot: 0 }, 250);
+    showExclaim();
+    bounce('hop');
+    await c.wait(3200);
+    await resetFace(c, 700);
+  }, 0.45).then(resumeIdleSoon);
+}
+
+function reactMerged() {
+  run(async (c) => {
+    await c.to({ gait: 0 }, 150);
+    if (posture !== 'sit') await goTo(c, 'sit');
+    await c.pose('beg', 650, { happy: 1, mouth: 1, ear: 1 });
+    posture = 'sit';
+    confetti(); bounce('jump');
+    waving = true;
+    await c.wait(1800 / 0.45);
+    confetti();
+    await c.wait(1500 / 0.45);
+    waving = false;
+    await c.pose('sit', 900 / 0.45, { ...FACE });
+  }, 0.45).then(resumeIdleSoon);
+}
+let waving = false;
+
+function pet() {
+  run(async (c) => {
+    if (posture === 'sleep') {
+      await c.to({ eye: 0.3 }, 700); await c.to({ eye: 0.1 }, 400);
+      await c.to({ happy: 1, ear: -0.3 }, 300);
+      hearts(3);
+      await c.wait(2500);
+      await c.to({ happy: 0, eye: 0, ear: 0 }, 600);
+      return;
+    }
+    await c.to({ gait: 0, happy: 1, ear: -0.3 }, 250);
+    hearts();
+    for (let i = 0; i < 3; i++) { await c.to({ headRot: -9 }, 300); await c.to({ headRot: 9 }, 300); }
+    await c.to({ happy: 0, headRot: 0, ear: 0 }, 500);
+  }).then(resumeIdleSoon);
+}
+
+let resumeTimer = null;
+function resumeIdleSoon() {
+  clearTimeout(resumeTimer);
+  const id = runId;
+  resumeTimer = setTimeout(() => { if (id === runId) idleLoop(); }, rand(3000, 7000));
+}
+
+// ---------- overlays ----------
+function spawn(cls, text, x, y, extra = {}) {
+  const el = document.createElement('div');
+  el.className = cls;
+  el.textContent = text;
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+  for (const [k, v] of Object.entries(extra)) { if (k.startsWith('--')) el.style.setProperty(k, v); else el.style[k] = v; }
+  stage.appendChild(el);
+  el.addEventListener('animationend', () => el.remove());
+  return el;
+}
+function headPx() {
+  const r = catEl.getBoundingClientRect();
+  const k = r.width / 200;
+  const hx = S.dir >= 0 ? S.headX : 200 - S.headX;
+  return { x: r.left + hx * k, y: r.top + S.headY * k, k };
+}
+function showExclaim() {
+  const h = headPx();
+  spawn('exclaim', '!', h.x + 18, h.y - 64);
+}
+let lastZ = 0;
+function maybeZzz(now) {
+  if (posture !== 'sleep' || S.eye > 0.1 || now - lastZ < 1500) return;
+  lastZ = now;
+  const h = headPx();
+  spawn('zzz', 'z', h.x - 6 * Math.sign(S.dir || 1), h.y - 34, { fontSize: `${12 + Math.random() * 8}px` });
+}
+function hearts(n = 4) {
+  for (let i = 0; i < n; i++) {
+    setTimeout(() => { const h = headPx(); spawn('heart', '♥', h.x - 10 + Math.random() * 20, h.y - 40); }, i * 200);
+  }
+}
+function confetti() {
+  const h = headPx();
+  const colors = ['#ff5a4e', '#ffc53d', '#3cc46b', '#4c8bf5', '#9b59d0', '#ff8ad8'];
+  for (let i = 0; i < 40; i++) {
+    const ang = Math.random() * Math.PI - Math.PI;
+    const dist = 60 + Math.random() * 90;
+    spawn('confetti', '', h.x, h.y, {
+      background: colors[i % colors.length],
+      '--dx': `${Math.cos(ang) * dist}px`, '--dy': `${Math.sin(ang) * dist + 40}px`,
+      animationDelay: `${Math.random() * 0.2}s`,
+    });
+  }
+}
+function bounce(cls) {
+  catEl.classList.remove('jump', 'hop');
+  void catEl.offsetWidth;
+  catEl.classList.add(cls);
+  catEl.addEventListener('animationend', () => catEl.classList.remove(cls), { once: true });
+}
+
+// ---------- frame loop ----------
+let last = performance.now();
+let phase = 0;
+let moveAcc = 0;
+let lastDraw = 0;
+const GAIT_PERIOD = 1.0; // seconds per stride cycle
+const PX_PER_UNIT = 0.95; // #cat is 190px for a 200-unit viewBox
+
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+
+  for (let i = tweens.length - 1; i >= 0; i--) {
+    const tw = tweens[i];
+    const p = Math.min(1, (now - tw.t0) / tw.ms);
+    const e = tw.ease(p);
+    for (const k in tw.to) S[k] = tw.from[k] + (tw.to[k] - tw.from[k]) * e;
+    if (p >= 1) { tweens.splice(i, 1); tw.resolve(); }
+  }
+
+  if (S.gait > 0.01) phase = (phase + dt / GAIT_PERIOD) % 1;
+  if (walk) {
+    if (walk.id !== runId) { walk = null; }
+    else {
+      const speed = (STRIDE / (0.6 * GAIT_PERIOD)) * PX_PER_UNIT * S.gait;
+      const step = Math.min(walk.remaining, speed * dt);
+      walk.remaining -= step;
+      moveAcc += step * walk.dir;
+      const whole = Math.trunc(moveAcc);
+      if (whole) { api.dragMove && api.dragMove(whole, 0); moveAcc -= whole; }
+      if (walk.remaining <= 0.5) { const w = walk; walk = null; w.resolve(); }
+    }
+  }
+
+  const t = now / 1000;
+  const view = { ...S };
+  // procedural layers on top of the tweened pose
+  if (S.eye > 0.6 && S.happy < 0.5) {
+    const cyc = t % 5.3;
+    if (cyc < 0.18) view.eye = S.eye * Math.abs(cyc / 0.09 - 1);
+  }
+  if (waving) {
+    view.fny = S.fny + Math.sin(t * 14) * 7;
+    view.ffy = S.ffy + Math.sin(t * 14 + 1.5) * 7;
+  }
+  if (posture !== 'sleep') view.tailSway = S.tailSway * (1 + S.gait);
+
+  // ~30fps is plenty for a desk pet
+  if (now - lastDraw > 33) {
+    catEl.innerHTML = renderCat(view, t, phase);
+    lastDraw = now;
+  }
+  maybeZzz(now);
+  requestAnimationFrame(frame);
+}
+
+// ---------- MR bubble ----------
+const pending = [];
+const MAX_SHOWN = 4;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+
+function renderBubble(message) {
+  if (!pending.length && !message) { bubble.classList.remove('show'); return; }
+  const rows = pending.slice(0, MAX_SHOWN).map((ev, i) => `
+    <div class="mr" data-i="${i}" title="${esc(ev.projectName)} !${ev.iid} — ${esc(ev.title)}&#10;${esc(ev.kind === 'merged' ? `merged by ${ev.mergedBy || '?'}` : `by ${ev.author || '?'}`)}">
+      <span class="tag ${esc(ev.project)}">${esc(ev.project)}</span>
+      <span class="kind ${ev.kind}">${ev.kind === 'merged' ? '머지' : '새 MR'} !${ev.iid}</span>
+      <span class="title">${esc(ev.title)}</span>
+    </div>`).join('');
+  const more = pending.length > MAX_SHOWN ? `<div class="more">+${pending.length - MAX_SHOWN}개 더</div>` : '';
+  listEl.innerHTML = (message ? `<div class="msg">${esc(message)}</div>` : '') + rows + more;
+  bubble.classList.add('show');
+}
+listEl.addEventListener('click', (e) => {
+  const row = e.target.closest('.mr');
+  if (!row) return;
+  const [ev] = pending.splice(Number(row.dataset.i), 1);
+  if (ev && api.openUrl) api.openUrl(ev.url);
+  renderBubble();
+});
+bubble.querySelector('.close').addEventListener('click', () => { pending.length = 0; renderBubble(); });
+
+function onMrEvent(ev) {
+  pending.unshift(ev);
+  renderBubble();
+  if (ev.kind === 'merged') reactMerged(); else reactOpened(ev);
+}
+
+// ---------- petting & dragging ----------
+let drag = null;
+catEl.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  drag = { x: e.screenX, y: e.screenY, cx: e.clientX, cy: e.clientY, moved: false };
+  catEl.setPointerCapture(e.pointerId);
+});
+catEl.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const dx = e.screenX - drag.x, dy = e.screenY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  if (!drag.moved) {
+    drag.moved = true;
+    catEl.classList.add('dragging');
+    api.dragStart && api.dragStart({ x: drag.cx, y: drag.cy });
+    // picked up: stop walking, legs dangle a bit
+    run(async (c) => { await c.to({ gait: 0, ear: -0.5, eye: 1, pupil: 0.9, puff: 1, earOut: 1 }, 200); });
+  }
+});
+function endDrag() {
+  if (!drag) return;
+  const wasDrag = drag.moved;
+  drag = null;
+  catEl.classList.remove('dragging');
+  if (wasDrag) {
+    api.dragEnd && api.dragEnd();
+    run(async (c) => { await resetFace(c, 400); }).then(resumeIdleSoon);
+    return;
+  }
+  pet();
+}
+catEl.addEventListener('pointerup', endDrag);
+catEl.addEventListener('lostpointercapture', () => { if (drag && drag.moved) endDrag(); });
+window.addEventListener('blur', () => { if (drag && drag.moved) endDrag(); });
+catEl.addEventListener('contextmenu', (e) => { e.preventDefault(); api.contextMenu && api.contextMenu(); });
+
+// ---------- click-through for the transparent area ----------
+let ignoring = null;
+function setIgnore(v) {
+  if (v === ignoring || !api.setIgnoreMouse) return;
+  ignoring = v;
+  api.setIgnoreMouse(v);
+}
+window.addEventListener('mousemove', (e) => {
+  if (drag) return setIgnore(false);
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  setIgnore(!(el && el.closest('.hit')));
+});
+setIgnore(true);
+
+// ---------- wiring ----------
+if (api.onMrEvent) api.onMrEvent(onMrEvent);
+if (api.getInfo) api.getInfo().then((i) => setChar(i.character));
+if (api.onSetChar) api.onSetChar((c) => { setChar(c); bounce('hop'); });
+if (api.onForcePose) {
+  api.onForcePose((p) => {
+    run(async (c) => {
+      if (p === 'groom') await groom(c);
+      else if (p === 'walk') await walkAround(c);
+      else { await goTo(c, p); await hold(c, 15000); }
+    }).then(resumeIdleSoon);
+  });
+}
+if (api.onStatus) {
+  api.onStatus((st) => {
+    if (st.error) {
+      window.Rig.setStatus('err');
+      catEl.title = `GitLab 연결 오류\n${st.error}`;
+      if (/토큰/.test(st.error)) renderBubble(st.error);
+    } else {
+      window.Rig.setStatus('ok');
+      const counts = Object.entries(st.counts || {}).map(([k, v]) => `${k} 열린 MR ${v}개`).join(' · ');
+      catEl.title = `${counts}\n마지막 확인 ${new Date(st.at).toLocaleTimeString()}`;
+    }
+  });
+}
+
+// Preview hooks (plain browser): ?pose=stand freezes a pose.
+const qs = new URLSearchParams(location.search);
+if (qs.get('pose')) {
+  const p = qs.get('pose');
+  Object.assign(S, POSES[p] || {}, qs.get('face') ? JSON.parse(qs.get('face')) : {});
+  if (p === 'curl') S.eye = 0;
+} else {
+  idleLoop();
+}
+requestAnimationFrame(frame);
+window.__meow = { S, run, goTo, groom, walkAround, reactMerged, reactOpened, onMrEvent, get posture() { return posture; }, set posture(v) { posture = v; } };

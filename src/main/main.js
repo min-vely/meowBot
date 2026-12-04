@@ -1,0 +1,303 @@
+// meow — always-on-top cat widget that reacts to GitLab merge requests.
+const { app, BrowserWindow, ipcMain, screen, shell, Menu, Tray, nativeImage, net, Notification } = require('electron');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..', '..');
+const WIN_W = 300;
+const WIN_H = 280;
+
+// ---------- config ----------
+function loadConfig() {
+  const base = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'config.example.json'), 'utf8'));
+  const userPath = path.join(ROOT, 'config', 'config.json');
+  if (fs.existsSync(userPath)) Object.assign(base, JSON.parse(fs.readFileSync(userPath, 'utf8')));
+  // The launcher script passes the token through the environment so it never lands on disk.
+  if (process.env.MEOW_GITLAB_TOKEN) base.token = process.env.MEOW_GITLAB_TOKEN.trim();
+  return base;
+}
+const config = loadConfig();
+
+// ---------- persisted state (seen MR iids) ----------
+const statePath = () => path.join(app.getPath('userData'), 'mr-state.json');
+let state = { initialized: {}, opened: {}, merged: {}, winPos: null, character: 'cheese' };
+function loadState() {
+  try { state = Object.assign(state, JSON.parse(fs.readFileSync(statePath(), 'utf8'))); } catch {}
+}
+function saveState() {
+  try { fs.writeFileSync(statePath(), JSON.stringify(state)); } catch (e) { console.error('saveState', e); }
+}
+
+// ---------- debug log ----------
+function dlog(...a) {
+  if (!process.env.MEOW_DEBUG) return;
+  try { fs.appendFileSync(path.join(app.getPath('userData'), 'meow.log'), `${new Date().toISOString()} ${a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}\n`); } catch {}
+}
+
+// ---------- window ----------
+let win;
+let tray;
+
+// Keep the window (at least the cat at the bottom) on some display's work area.
+// The cat occupies roughly x 55..245, y 110..280 of the window (the bubble lives above it).
+const CAT_BOX = { l: 55, r: 245, t: 150, b: WIN_H };
+function clampPos(x, y, near) {
+  const pt = near || { x: Math.round(x + WIN_W / 2), y: Math.round(y + WIN_H - 40) };
+  const wa = screen.getDisplayNearestPoint(pt).workArea;
+  return {
+    x: Math.round(Math.min(Math.max(x, wa.x - CAT_BOX.l), wa.x + wa.width - CAT_BOX.r)),
+    y: Math.round(Math.min(Math.max(y, wa.y - CAT_BOX.t), wa.y + wa.height - CAT_BOX.b)),
+  };
+}
+// setBounds (not setPosition): on fractional DPI, setPosition can creep the window size.
+function place(p) { win.setBounds({ x: p.x, y: p.y, width: WIN_W, height: WIN_H }); }
+function defaultPos() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  return { x: wa.x + wa.width - WIN_W - 20, y: wa.y + wa.height - WIN_H };
+}
+
+function createWindow() {
+  const saved = state.winPos;
+  let pos = saved ? clampPos(saved.x, saved.y) : defaultPos();
+  dlog('start', { saved, pos, wa: screen.getPrimaryDisplay().workArea, scale: screen.getPrimaryDisplay().scaleFactor });
+  // A saved spot that was far off-screen (e.g. a monitor got unplugged): start fresh.
+  if (saved && Math.hypot(pos.x - saved.x, pos.y - saved.y) > 50) pos = defaultPos();
+  win = new BrowserWindow({
+    width: WIN_W,
+    height: WIN_H,
+    x: pos.x,
+    y: pos.y,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    alwaysOnTop: true,
+    focusable: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  // 'screen-saver' is the highest level: stays above normal topmost windows too.
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setVisibleOnAllWorkspaces(true);
+  win.loadFile(path.join(ROOT, 'src', 'renderer', 'index.html'));
+  // Some apps steal topmost; re-assert periodically.
+  setInterval(() => { if (win && !win.isDestroyed()) win.setAlwaysOnTop(true, 'screen-saver'); }, 5000);
+}
+
+function send(channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+// ---------- GitLab polling ----------
+async function api(p) {
+  const url = `${config.gitlabHost}/api/v4/${p}`;
+  const res = await net.fetch(url, { headers: { 'PRIVATE-TOKEN': config.token } });
+  if (!res.ok) throw new Error(`${res.status} ${url}`);
+  return res.json();
+}
+
+function mrEvent(kind, project, mr) {
+  return {
+    kind, // 'opened' | 'merged'
+    project: project.key,
+    projectName: project.name,
+    iid: mr.iid,
+    title: mr.title,
+    author: mr.author && mr.author.name,
+    mergedBy: mr.merged_by && mr.merged_by.name,
+    draft: !!mr.draft,
+    url: mr.web_url,
+  };
+}
+
+async function pollProject(project) {
+  const enc = encodeURIComponent(project.path);
+  const [opened, merged] = await Promise.all([
+    api(`projects/${enc}/merge_requests?state=opened&order_by=created_at&per_page=50`),
+    api(`projects/${enc}/merge_requests?state=merged&order_by=updated_at&per_page=30`),
+  ]);
+  const seenOpened = new Set(state.opened[project.key] || []);
+  const seenMerged = new Set(state.merged[project.key] || []);
+  const first = !state.initialized[project.key];
+  const events = [];
+
+  for (const mr of opened) {
+    if (!seenOpened.has(mr.iid)) {
+      if (!first) events.push(mrEvent('opened', project, mr));
+      seenOpened.add(mr.iid);
+    }
+  }
+  for (const mr of merged) {
+    if (!seenMerged.has(mr.iid)) {
+      if (!first) events.push(mrEvent('merged', project, mr));
+      seenMerged.add(mr.iid);
+    }
+  }
+  // Keep the sets bounded.
+  state.opened[project.key] = [...seenOpened].slice(-300);
+  state.merged[project.key] = [...seenMerged].slice(-300);
+  state.initialized[project.key] = true;
+  return { events, openCount: opened.length };
+}
+
+let polling = false;
+async function poll() {
+  if (polling || !config.token) return;
+  polling = true;
+  const counts = {};
+  try {
+    for (const project of config.projects) {
+      try {
+        const { events, openCount } = await pollProject(project);
+        counts[project.key] = openCount;
+        for (const ev of events) {
+          send('mr-event', ev);
+          notify(ev);
+        }
+      } catch (e) {
+        console.error('poll', project.key, e.message);
+        send('status', { error: `${project.key}: ${e.message}` });
+      }
+    }
+    saveState();
+    send('status', { counts, at: Date.now() });
+  } finally {
+    polling = false;
+  }
+}
+
+function notify(ev) {
+  if (!Notification.isSupported()) return;
+  const verb = ev.kind === 'merged' ? '머지됨 🎉' : '새 MR 🐾';
+  const n = new Notification({ title: `[${ev.project}] !${ev.iid} ${verb}`, body: ev.title, silent: true });
+  n.on('click', () => shell.openExternal(ev.url));
+  n.show();
+}
+
+// ---------- menu / tray ----------
+function projectUrl(p, st) {
+  return `${config.gitlabHost}/${p.path}/-/merge_requests?sort=created_date&state=${st}`;
+}
+
+function buildMenu() {
+  return Menu.buildFromTemplate([
+    ...config.projects.map((p) => ({ label: `${p.key} · ${p.name} 열린 MR`, click: () => shell.openExternal(projectUrl(p, 'opened')) })),
+    ...config.projects.map((p) => ({ label: `${p.key} · ${p.name} 머지된 MR`, click: () => shell.openExternal(projectUrl(p, 'merged')) })),
+    { type: 'separator' },
+    { label: '지금 확인하기', click: () => poll() },
+    {
+      label: '테스트',
+      submenu: [
+        { label: '새 MR 이벤트', click: () => send('mr-event', { kind: 'opened', project: config.projects[0].key, projectName: config.projects[0].name, iid: 0, title: '테스트용 새 MR', author: 'meow', url: projectUrl(config.projects[0], 'opened') }) },
+        { label: '머지 이벤트', click: () => send('mr-event', { kind: 'merged', project: (config.projects[1] || config.projects[0]).key, projectName: (config.projects[1] || config.projects[0]).name, iid: 0, title: '테스트용 머지', mergedBy: 'meow', url: projectUrl(config.projects[1] || config.projects[0], 'merged') }) },
+        { label: '재우기', click: () => send('force-pose', 'sleep') },
+        { label: '그루밍', click: () => send('force-pose', 'groom') },
+        { label: '산책', click: () => send('force-pose', 'walk') },
+        { label: '식빵 굽기', click: () => send('force-pose', 'loaf') },
+      ],
+    },
+    {
+      label: '캐릭터',
+      submenu: [['cheese', '노랑이'], ['haku', '하쿠 (고등어)']].map(([id, name]) => ({
+        label: name, type: 'radio', checked: state.character === id,
+        click: () => { state.character = id; saveState(); send('set-char', id); },
+      })),
+    },
+    { label: '위치 초기화', click: () => {
+      const p = defaultPos();
+      place(p);
+      state.winPos = null; saveState();
+    } },
+    { type: 'separator' },
+    { label: '종료', click: () => app.quit() },
+  ]);
+}
+
+function createTray() {
+  const icon = nativeImage.createFromPath(path.join(ROOT, 'assets', 'tray.png'));
+  tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
+  tray.setToolTip('meow — MR 지킴이 고양이');
+  tray.setContextMenu(buildMenu());
+  tray.on('click', () => {
+    if (!win) return;
+    const [x, y] = win.getPosition();
+    const p = clampPos(x, y);
+    place(p);
+    win.show();
+    win.setAlwaysOnTop(true, 'screen-saver');
+  });
+}
+
+// ---------- IPC ----------
+// Dragging: while the button is held, main follows the real cursor at ~60Hz, so the window keeps up
+// even when the cursor outruns it (renderer mouse events stop once the cursor leaves the window).
+let dragOrigin = null;
+let dragTimer = null;
+// grab = where inside the window the cat was grabbed (CSS px == DIP). Never read the window
+// position back during a drag; it is unreliable on scaled displays and makes the cat drift.
+ipcMain.on('drag-start', (_e, grab) => {
+  if (!win) return;
+  dragOrigin = { ox: grab.x, oy: grab.y };
+  walkPos = null;
+  clearInterval(dragTimer);
+  let last = null;
+  dragTimer = setInterval(() => {
+    if (!dragOrigin || !win || win.isDestroyed()) return;
+    const c = screen.getCursorScreenPoint();
+    if (last && last.x === c.x && last.y === c.y) return;
+    last = c;
+    place(clampPos(c.x - dragOrigin.ox, c.y - dragOrigin.oy, c));
+  }, 16);
+  dlog('drag-start', dragOrigin);
+});
+// Walking: relative horizontal steps from the renderer. The position is tracked as a float here,
+// because on fractional DPI (125%) reading the window position back rounds a +1px step away.
+let walkPos = null;
+ipcMain.on('drag-move', (_e, { dx, dy }) => {
+  if (!win || dragOrigin) return;
+  if (!walkPos) { const [x, y] = win.getPosition(); walkPos = { x, y }; }
+  const p = clampPos(walkPos.x + dx, walkPos.y + dy);
+  walkPos = { x: Math.min(Math.max(walkPos.x + dx, p.x - 0.99), p.x + 0.99), y: p.y };
+  place({ x: Math.round(walkPos.x), y: p.y });
+});
+ipcMain.on('drag-end', () => {
+  if (walkPos) dlog('walk-end', { tracked: walkPos, actual: win && win.getPosition() });
+  walkPos = null;
+  if (dragOrigin) dlog('drag-end', win && win.getPosition());
+  dragOrigin = null;
+  clearInterval(dragTimer);
+  if (!win) return;
+  const [x, y] = win.getPosition();
+  state.winPos = { x, y };
+  saveState();
+});
+ipcMain.on('open-url', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
+ipcMain.on('context-menu', () => buildMenu().popup({ window: win }));
+ipcMain.on('set-ignore-mouse', (_e, ignore) => {
+  if (win) win.setIgnoreMouseEvents(ignore, { forward: true });
+});
+ipcMain.handle('get-geom', () => {
+  const [x, y] = win.getPosition();
+  const wa = screen.getDisplayMatching(win.getBounds()).workArea;
+  return { x: walkPos ? walkPos.x : x, y, minX: wa.x - CAT_BOX.l + 10, maxX: wa.x + wa.width - CAT_BOX.r - 10 };
+});
+ipcMain.handle('get-info', () => ({ character: state.character || 'cheese', hasToken: !!config.token, projects: config.projects.map((p) => p.key) }));
+
+// ---------- app lifecycle ----------
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.whenReady().then(() => {
+    if (process.platform === 'win32') app.setAppUserModelId('meow.mr.cat');
+    loadState();
+    createWindow();
+    createTray();
+    win.webContents.once('did-finish-load', () => {
+      if (!config.token) send('status', { error: '토큰 없음: scripts/run-windows.sh 로 실행하거나 config.json 에 token 설정' });
+      poll();
+      setInterval(poll, Math.max(20, config.pollSeconds) * 1000);
+    });
+  });
+  app.on('window-all-closed', () => app.quit());
+}

@@ -1,0 +1,9 @@
+{
+  "gitlabHost": "https://gitlab.example.com",
+  "token": "",
+  "pollSeconds": 60,
+  "projects": [
+    { "key": "A", "name": "service-a", "path": "group/apps/service-a" },
+    { "key": "B", "name": "service-b", "path": "group/apps/service-b" }
+  ]
+}
