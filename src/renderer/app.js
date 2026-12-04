@@ -42,13 +42,30 @@ function ctx(id, speed = 1) {
     guard,
   };
 }
+let turnTarget = null; // direction a turn in progress is heading to
+
 function run(fn, speed = 1) {
   const id = ++runId;
   walk = null;
   // Freeze whatever the previous script was animating, right where it is. Otherwise its
   // tweens keep running and the body can end up in a pose that `posture` doesn't know about.
   for (const tw of tweens.splice(0)) tw.resolve();
-  return fn(ctx(id, speed)).catch((e) => { if (!(e instanceof Cancel)) console.error(e); });
+  waving = false;
+  S.tongue = 0;
+  // Transient motions must not stay frozen halfway. Let them finish naturally first:
+  // a turn completes toward where it was heading, walking legs settle, then the new script starts.
+  const settle = [];
+  if (Math.abs(S.dir) < 0.999) {
+    const target = turnTarget ?? (S.dir >= 0 ? 1 : -1);
+    const ms = 140 + 340 * (Math.abs(target - S.dir) / 2);
+    settle.push(anim({ dir: target }, ms, easeOut));
+  }
+  turnTarget = null;
+  if (S.gait > 0.01) settle.push(anim({ gait: 0 }, 300));
+  const start = settle.length ? Promise.all(settle) : Promise.resolve();
+  return start
+    .then(() => { if (id !== runId) throw new Cancel(); return fn(ctx(id, speed)); })
+    .catch((e) => { if (!(e instanceof Cancel)) console.error(e); });
 }
 
 // ---------- posture graph ----------
@@ -194,8 +211,10 @@ async function walkAround(c) {
   }
 }
 async function turn(c, dir) {
+  turnTarget = dir;
   await c.to({ dir: dir * 0.05 }, 220, easeIO);
   await c.to({ dir }, 260, easeOut);
+  turnTarget = null;
 }
 
 async function idleLoop() {
@@ -547,4 +566,4 @@ if (qs.get('pose')) {
   idleLoop();
 }
 requestAnimationFrame(frame);
-window.__meow = { S, run, goTo, groom, walkAround, reactMerged, reactOpened, onMrEvent, get posture() { return posture; }, set posture(v) { posture = v; } };
+window.__meow = { S, run, goTo, turn, groom, walkAround, reactMerged, reactOpened, onMrEvent, get posture() { return posture; }, set posture(v) { posture = v; } };
