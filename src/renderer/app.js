@@ -45,6 +45,9 @@ function ctx(id, speed = 1) {
 function run(fn, speed = 1) {
   const id = ++runId;
   walk = null;
+  // Freeze whatever the previous script was animating, right where it is. Otherwise its
+  // tweens keep running and the body can end up in a pose that `posture` doesn't know about.
+  for (const tw of tweens.splice(0)) tw.resolve();
   return fn(ctx(id, speed)).catch((e) => { if (!(e instanceof Cancel)) console.error(e); });
 }
 
@@ -67,12 +70,33 @@ function path(from, to) {
   }
   return [from];
 }
+// Which named posture is the body closest to right now?
+const POSTURE_POSE = { sleep: 'curl', loaf: 'loaf', sit: 'sit', stand: 'stand' };
+function nearestPosture() {
+  const keys = ['hx', 'hy', 'cx', 'cy', 'headX', 'headY', 'fnx', 'fny'];
+  let best = 'sit', bestD = Infinity;
+  for (const [name, pose] of Object.entries(POSTURE_POSE)) {
+    const d = keys.reduce((n, k) => n + (S[k] - POSES[pose][k]) ** 2, 0);
+    if (d < bestD) { bestD = d; best = name; }
+  }
+  return best;
+}
+
 async function goTo(c, target) {
+  if (!EDGES[posture]) {
+    // A transition was interrupted: settle into the nearest real posture first.
+    const near = nearestPosture();
+    await c.pose(POSTURE_POSE[near], 600);
+    posture = near;
+  }
   const p = path(posture, target);
   for (let i = 1; i < p.length; i++) {
+    posture = 'moving'; // until this edge finishes, we're between postures
     await EDGES[p[i - 1]][p[i]](c);
     posture = p[i];
   }
+  // Make sure the body really matches the target (cheap no-op when it already does).
+  await c.pose(POSTURE_POSE[target], 250);
 }
 
 async function wakeUp(c) {
@@ -176,6 +200,9 @@ async function turn(c, dir) {
 
 async function idleLoop() {
   await run(async (c) => {
+    // An interrupted reaction can leave a face/tail state behind (happy eyes, puffed tail...).
+    if (posture !== 'sleep') await resetFace(c, 500);
+    else await c.to({ puff: 0, earOut: 0, pupil: FACE.pupil }, 500);
     for (;;) {
       let opts = ACTIVITIES.filter((a) => a.name !== lastActivity);
       if (posture === 'sleep') opts = opts.filter((a) => a.name !== 'groom'); // wake into something gentle
