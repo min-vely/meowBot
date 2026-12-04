@@ -51,6 +51,7 @@ function run(fn, speed = 1) {
   // tweens keep running and the body can end up in a pose that `posture` doesn't know about.
   for (const tw of tweens.splice(0)) tw.resolve();
   waving = false;
+  dozing = false;
   S.tongue = 0;
   // Transient motions must not stay frozen halfway. Let them finish naturally first:
   // a turn completes toward where it was heading, walking legs settle, then the new script starts.
@@ -130,12 +131,15 @@ async function wakeUp(c) {
   await c.to({ mouth: 1, eye: 0.05, ear: -0.4 }, 700); await c.wait(900);
   await c.to({ mouth: 0, eye: 0.8, ear: 0 }, 600);
 }
+let dozing = false; // true while falling asleep (eyes drooping), until the nap starts
 async function doze(c) {
+  dozing = true;
   await Promise.all([c.pose('curl', 2000), c.to({ eye: 0.55 }, 1200)]);
   await c.wait(900);
   await c.to({ eye: 0.2 }, 1200); await c.to({ eye: 0.45 }, 600); await c.wait(500);
   await c.to({ eye: 0 }, 1800);
   S.tailSway = 0.3;
+  dozing = false;
 }
 async function stretchUp(c) {
   S.tailSway = 1;
@@ -507,18 +511,20 @@ catEl.addEventListener('pointermove', (e) => {
     drag.moved = true;
     catEl.classList.add('dragging');
     api.dragStart && api.dragStart({ x: drag.cx, y: drag.cy });
-    // picked up: stop walking, legs dangle a bit
-    run(async (c) => { await c.to({ gait: 0, ear: -0.5, eye: 1, pupil: 0.9, puff: 1, earOut: 1 }, 200); });
+    // A sleeping (or dozing-off) cat is carried as is: no startle, and the nap keeps going.
+    drag.asleep = posture === 'sleep' || dozing;
+    // picked up while awake: stop walking, startled eyes, flattened ears, puffed tail
+    if (!drag.asleep) run(async (c) => { await c.to({ gait: 0, ear: -0.5, eye: 1, pupil: 0.9, puff: 1, earOut: 1 }, 200); });
   }
 });
 function endDrag() {
   if (!drag) return;
-  const wasDrag = drag.moved;
+  const wasDrag = drag.moved, wasAsleep = drag.asleep;
   drag = null;
   catEl.classList.remove('dragging');
   if (wasDrag) {
     api.dragEnd && api.dragEnd();
-    run(async (c) => { await resetFace(c, 400); }).then(resumeIdleSoon);
+    if (!wasAsleep) run(async (c) => { await resetFace(c, 400); }).then(resumeIdleSoon);
     return;
   }
   pet();
