@@ -309,6 +309,11 @@ ipcMain.handle('get-geom', () => {
   const wa = screen.getDisplayMatching(win.getBounds()).workArea;
   return { x: walkPos ? walkPos.x : x, y, minX: wa.x - CAT_BOX.l + 10, maxX: wa.x + wa.width - CAT_BOX.r - 10 };
 });
+// Cursor position relative to the window (may be outside of it).
+ipcMain.handle('get-cursor', () => {
+  const c = screen.getCursorScreenPoint(), b = win.getBounds();
+  return { x: c.x - b.x, y: c.y - b.y };
+});
 ipcMain.handle('get-info', () => ({ character: state.character || 'cheese', hasToken: !!config.token, projects: config.projects.map((p) => p.key) }));
 
 // ---------- app lifecycle ----------

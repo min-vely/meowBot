@@ -508,7 +508,7 @@ function renderBubble(message) {
   if (leaving) return;
   if (!pending.length && !message) { bubble.classList.remove('show'); return; }
   const rows = pending.slice(0, MAX_SHOWN).map((ev, i) => `
-    <div class="mr" data-i="${i}" title="${esc(ev.projectName)} !${ev.iid} — ${esc(ev.title)}&#10;${esc(ev.kind === 'merged' ? `merged by ${ev.mergedBy || '?'}` : `by ${ev.author || '?'}`)}">
+    <div class="mr" data-i="${i}" data-tip="${esc(ev.projectName)} !${ev.iid} — ${esc(ev.title)}&#10;${esc(ev.kind === 'merged' ? `merged by ${ev.mergedBy || '?'}` : `by ${ev.author || '?'}`)}">
       <span class="tag ${esc(ev.project)}">${esc(ev.project)}</span>
       <span class="kind ${ev.kind}">${KIND_LABEL[ev.kind] || ev.kind} !${ev.iid}</span>
       <span class="title">${esc(ev.title)}</span>
@@ -587,11 +587,94 @@ function setIgnore(v) {
   ignoring = v;
   api.setIgnoreMouse(v);
 }
-window.addEventListener('mousemove', (e) => {
-  if (drag) return setIgnore(false);
-  const el = document.elementFromPoint(e.clientX, e.clientY);
+function hover(x, y) {
+  if (drag) { setTip(null); return setIgnore(false); }
+  const el = document.elementFromPoint(x, y); // null outside the window
   setIgnore(!(el && el.closest('.hit')));
-});
+  setTip(leaving || !el ? null : el.closest('[data-tip]'), x, y);
+}
+window.addEventListener('mousemove', (e) => hover(e.clientX, e.clientY));
+
+// Own tooltip instead of the native `title`: once the window turns click-through, the OS never hears
+// that the cursor left and keeps a native tooltip on screen. While something is hovered we also ask
+// main where the cursor really is, since no mouse event arrives after it leaves the window.
+const tipEl = document.getElementById('tip');
+let tipFor = null, tipTimer = null, tipPoll = null;
+function setTip(target, x, y) {
+  if (target === tipFor) return;
+  tipFor = target;
+  clearTimeout(tipTimer);
+  clearInterval(tipPoll);
+  tipEl.classList.remove('show');
+  if (!target) return;
+  tipTimer = setTimeout(() => {
+    tipEl.querySelector('.text').textContent = target.dataset.tip;
+    let gap = 6;
+    if (target === catEl) {
+      // above the ears (or above the MR bubble), so it doesn't cover the face
+      const head = headPx();
+      x = head.x;
+      y = bubble.classList.contains('show') ? bubble.offsetTop : head.y - 42 * head.k;
+      gap = 0;
+    }
+    // The tail is the pointer: bottom right, or mirrored to the bottom left when that is closer.
+    const flip = x < innerWidth / 2;
+    tipEl.classList.toggle('flip', flip);
+    const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+    tipEl.querySelector('svg').innerHTML = tipShape(w, h);
+    const left = flip ? x - TAIL_X : x - w + TAIL_X;
+    tipEl.style.left = `${Math.max(3, Math.min(innerWidth - w - 3, left))}px`;
+    const top = y - h - gap;
+    tipEl.style.top = `${top >= -24 || target === catEl ? Math.max(0, top) : y + 18}px`;
+    tipEl.classList.add('show');
+  }, 500);
+  if (api.getCursor) {
+    tipPoll = setInterval(async () => {
+      const p = await api.getCursor();
+      if (tipFor === target) hover(p.x, p.y);
+    }, 150);
+  }
+}
+// Cat-shaped speech bubble: ears at the top left, the body holds the text, the tail hangs at the bottom right.
+// Same crayon look as the cat itself (wobbly line + grain, see the filter in rig.js).
+const TAIL_X = 32; // tail tip, from the right edge
+function tipShape(w, h) {
+  const T = 17, B = h - 26, L = 2, R = w - 2, m = (T + B) / 2; // body top/bottom/left/right/middle
+  const d = `M${L} ${m} C${L} ${T + 6} 6 ${T - 4} 9 4 Q11 0 14 4 L20 ${T - 2} Q28 ${T - 4} 37 ${T - 2} L43 4 Q45.5 0 48 4 L54 ${T}
+    H${R - 26} C${R - 7} ${T} ${R} ${T + 9} ${R} ${m}
+    C${R} ${B - 2} ${R - 5} ${B + 5} ${R - 14} ${B + 12} C${R - 20} ${B + 17} ${R - 22} ${B + 20} ${R - 26} ${B + 23}
+    Q${R - 31} ${B + 25} ${R - 30} ${B + 19} C${R - 28} ${B + 12} ${R - 21} ${B + 9} ${R - 23} ${B}
+    H26 C9 ${B} ${L} ${B - 9} ${L} ${m} Z`;
+  const line = (p, col, sw) => `<path d="${p}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round"/>`;
+  return `<defs>
+      <clipPath id="tipClip"><path d="${d}"/></clipPath>
+      <filter id="tipCrayon" x="-5%" y="-10%" width="110%" height="120%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4" result="n"/>
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="3.5" xChannelSelector="R" yChannelSelector="G" result="disp"/>
+        <feTurbulence type="fractalNoise" baseFrequency="1.3" numOctaves="1" seed="9" result="g"/>
+        <feColorMatrix in="g" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 5 -3.3" result="gw"/>
+        <feComposite in="gw" in2="disp" operator="in" result="speck"/>
+        <feMerge><feMergeNode in="disp"/><feMergeNode in="speck"/></feMerge>
+      </filter>
+    </defs>
+    <g filter="url(#tipCrayon)">
+    <path d="${d}" fill="#fff"/>
+    <g clip-path="url(#tipClip)">
+      <path d="M0 0 H68 C66 ${T + 9} 50 ${T + 5} 38 ${T + 9} C26 ${T + 12} 18 ${T + 13} 12 ${T + 22} C8 ${T + 28} 4 ${T + 25} 0 ${T + 27} Z" fill="#ecb94e"/>
+      <path d="M${R - 62} 0 H${w} V${h} H${R - 40} V${B - 1} C${R - 30} ${B - 6} ${R - 16} ${B - 4} ${R - 13} ${B - 14} C${R - 10} ${m} ${R - 14} ${T + 13} ${R - 26} ${T + 9} C${R - 40} ${T + 5} ${R - 54} ${T + 9} ${R - 62} 0 Z" fill="#ecb94e"/>
+      <path d="M9 ${T - 1} L11.5 8 L17 ${T - 1} Z M40 ${T - 1} L45.5 8 L50 ${T - 1} Z" fill="#f2876f"/>
+      ${line(`M24 ${T - 2} L24.5 ${T + 5} M29 ${T - 3} V${T + 6} M34 ${T - 2} L33.5 ${T + 5}`, '#c9842a', 2.2)}
+      ${line(`M${R - 42} ${T} Q${R - 41} ${T + 3} ${R - 43} ${T + 4} M${R - 30} ${T} Q${R - 28} ${T + 4} ${R - 31} ${T + 6} M${R - 18} ${T + 1} Q${R - 17} ${T + 6} ${R - 21} ${T + 9}`, '#c9842a', 2.6)}
+      ${line(`M${R} ${m - 5} Q${R - 5} ${m - 5} ${R - 9} ${m - 3} M${R} ${m + 6} Q${R - 5} ${m + 5} ${R - 9} ${m + 5}`, '#c9842a', 2.6)}
+      ${line(`M${R - 7} ${B + 7} L${R - 14} ${B + 1} M${R - 16} ${B + 15} L${R - 23} ${B + 8}`, '#c9842a', 2.6)}
+    </g>
+    <path d="${d}" fill="none" stroke="#1f1d1c" stroke-width="4" stroke-linejoin="round"/>
+    </g>`;
+}
+// Clicking or opening the menu dismisses it until the cursor comes back.
+function dismissTip() { clearTimeout(tipTimer); tipEl.classList.remove('show'); }
+window.addEventListener('pointerdown', dismissTip, true);
+window.addEventListener('contextmenu', dismissTip, true);
 setIgnore(true);
 
 // ---------- wiring ----------
@@ -613,12 +696,12 @@ if (api.onStatus) {
   api.onStatus((st) => {
     if (st.error) {
       window.Rig.setStatus('err');
-      catEl.title = `GitLab 연결 오류\n${st.error}`;
+      catEl.dataset.tip = `GitLab 연결 오류\n${st.error}`;
       if (/토큰/.test(st.error)) renderBubble(st.error);
     } else {
       window.Rig.setStatus('ok');
       const counts = Object.entries(st.counts || {}).map(([k, v]) => `${k} 열린 MR ${v}개`).join(' · ');
-      catEl.title = `${counts}\n마지막 확인 ${new Date(st.at).toLocaleTimeString()}`;
+      catEl.dataset.tip = `${counts}\n마지막 확인 ${new Date(st.at).toLocaleTimeString()}`;
     }
   });
 }

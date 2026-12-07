@@ -15,5 +15,6 @@ contextBridge.exposeInMainWorld('meow', {
   contextMenu: () => ipcRenderer.send('context-menu'),
   setIgnoreMouse: (ignore) => ipcRenderer.send('set-ignore-mouse', ignore),
   getGeom: () => ipcRenderer.invoke('get-geom'),
+  getCursor: () => ipcRenderer.invoke('get-cursor'),
   getInfo: () => ipcRenderer.invoke('get-info'),
 });
