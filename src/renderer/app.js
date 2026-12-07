@@ -774,7 +774,8 @@ if (api.onStatus) {
       if (/토큰/.test(st.error)) renderBubble(st.error);
     } else {
       window.Rig.setStatus('ok');
-      const counts = Object.entries(st.counts || {}).map(([k, v]) => `${k} 열린 MR ${v}개`).join(' · ');
+      const counts = Object.entries(st.counts || {}).map(([k, v]) => `${k} 열린 MR ${v}개`)
+        .reduce((s, c, i) => s + (i === 0 ? '' : i % 2 ? ' · ' : '\n') + c, ''); // two projects per line
       catEl.dataset.tip = `${counts}\n마지막 확인 ${new Date(st.at).toLocaleTimeString()}`;
     }
   });

@@ -232,8 +232,10 @@ function sayGoodbye() {
 
 function buildMenu() {
   return Menu.buildFromTemplate([
-    ...config.projects.map((p) => ({ label: `${p.key} · ${p.name} 열린 MR`, click: () => shell.openExternal(projectUrl(p, 'opened')) })),
-    ...config.projects.map((p) => ({ label: `${p.key} · ${p.name} 머지된 MR`, click: () => shell.openExternal(projectUrl(p, 'merged')) })),
+    ...config.projects.flatMap((p) => [
+      { label: `${p.key} · ${p.name} 열린 MR`, click: () => shell.openExternal(projectUrl(p, 'opened')) },
+      { label: `${p.key} · ${p.name} 머지된 MR`, click: () => shell.openExternal(projectUrl(p, 'merged')) },
+    ]),
     { type: 'separator' },
     { label: '지금 확인하기', click: () => poll() },
     {
