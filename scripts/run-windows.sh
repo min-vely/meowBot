@@ -2,6 +2,8 @@
 # Sync ~/meow to %LOCALAPPDATA%\meow and launch it with Windows Electron, so the
 # widget is a native Windows window that stays on top of everything.
 set -euo pipefail
+# Started at login, WSL may not have the Windows folders on PATH.
+export PATH="$PATH:/mnt/c/Windows/System32:/mnt/c/Windows/System32/WindowsPowerShell/v1.0"
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 # GitLab host for the glab token: env > config/config.json > config/config.example.json
 CFG="$SRC/config/config.json"; [ -f "$CFG" ] || CFG="$SRC/config/config.example.json"

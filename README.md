@@ -26,6 +26,16 @@ GitLab 토큰은 `glab`에 저장된 것을 환경변수로만 넘기고, 디스
 - 코드를 고친 뒤 다시 실행하면 기존 창을 닫고 새로 띄워요.
 - `MEOW_DEBUG=1 ./scripts/run-windows.sh`로 실행하면 창 이동 로그를 `%APPDATA%\meow\meow.log`에 남겨요.
 
+### 로그인할 때 자동 실행
+
+```bash
+./scripts/autostart.sh on    # 켜기
+./scripts/autostart.sh off   # 끄기
+```
+
+Windows 시작프로그램 폴더에 `meow.vbs`를 만들어요. 로그인하면 창 없이 WSL을 거쳐 `run-windows.sh`를 실행해요.
+저장소 폴더를 옮겼다면 `on`을 다시 실행해 주세요.
+
 ## 사용법
 
 | 동작 | 결과 |
@@ -43,6 +53,7 @@ config/config.example.json   GitLab 주소, 조회 주기, 대상 프로젝트
                              (덮어쓰려면 같은 폴더에 config.json을 만들어요. git에는 올라가지 않아요.)
 assets/                      트레이 아이콘
 scripts/run-windows.sh       WSL에서 Windows로 복사하고 실행
+scripts/autostart.sh         Windows 로그인 시 자동 실행 켜기/끄기
 src/main/main.js             Electron 메인 프로세스: 창, 트레이/메뉴, GitLab 조회, 드래그와 걷기 이동
 src/main/preload.js          메인과 화면 사이 IPC 연결
 src/renderer/rig.js          고양이 그리기: 포즈 파라미터를 SVG로 바꿔요. 캐릭터별 색과 비율(CHARS)이 여기 있어요.
