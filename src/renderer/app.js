@@ -7,6 +7,7 @@ const catEl = document.getElementById('cat');
 const stage = document.getElementById('stage');
 const bubble = document.getElementById('bubble');
 const listEl = document.getElementById('list');
+const artEl = document.getElementById('bubbleArt');
 const api = window.meow || {}; // empty when previewed in a plain browser
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -485,6 +486,7 @@ function frame(now) {
   // ~30fps is plenty for a desk pet
   if (now - lastDraw > 33) {
     catEl.innerHTML = renderCat(view, t, phase);
+    bubbleFrame(now);
     lastDraw = now;
   }
   maybeZzz(now);
@@ -504,18 +506,82 @@ const pending = [];
 const MAX_SHOWN = 4;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
+// The bubble always finishes what it is doing: hidden → in → shown → out → hidden. renderBubble only
+// says what should be on it (null = nothing); bubbleFrame gets there without cutting an animation short.
+const IN_MS = { yarn: 1400, box: 1100, can: 1100, fish: 1100 }, OUT_MS = 1300;
+const bub = { phase: 'hidden', style: 'fish', t0: 0, h: 0, y: 0, at: 0, key: '' };
+let bubbleHtml = null;
+const TAIL_H = 26; // how far the tail of the cat-shaped tooltip hangs below its body
+// Height of the bubble's bottom edge above the window bottom. It follows the head, so the bubble sits lower
+// over a sleeping cat; the edge is halfway between the tooltip's tail tip and the bottom of its body.
+const bubbleBottom = () => catEl.offsetHeight - (S.headY - 42) * PX_PER_UNIT + TAIL_H / 2;
+let bubbleStyle = 'fish'; // chosen in the menu; a visible bubble leaves first, then returns in the new style
+
+function bubbleFrame(now) {
+  const enter = (phase) => { bub.phase = phase; bub.t0 = now; };
+  if (bub.phase === 'shown' && (bubbleHtml === null || bub.style !== bubbleStyle)) enter('out');
+  if (bub.phase === 'out' && now - bub.t0 >= OUT_MS) { enter('hidden'); bubble.classList.remove('show'); }
+  const starting = bub.phase === 'hidden' && bubbleHtml !== null;
+  if (starting) {
+    bub.style = bubbleStyle;
+    listEl.innerHTML = bubbleHtml;
+    bubble.classList.add('show');
+    enter('in');
+  }
+  if (bub.phase === 'hidden') return;
+  if (bub.phase === 'in' && now - bub.t0 >= IN_MS[bub.style]) enter('shown');
+  bubble.classList.toggle('busy', bub.phase === 'out');
+
+  if (starting) listEl.style.width = `${window.Bubbles.draw(bub.style, { t: 0, a: 1, x: 0, h: 20 }).list.w}px`;
+  const target = listEl.offsetHeight;
+  if (starting) { bub.h = target; bub.y = bubbleBottom(); }
+  bub.y += (bubbleBottom() - bub.y) * (1 - Math.exp(-(now - bub.at) / 160));
+  bubble.style.bottom = `${bub.y.toFixed(1)}px`;
+  bub.h += (target - bub.h) * (1 - Math.exp(-(now - bub.at) / 90)); // grow / shrink smoothly with the list
+  if (Math.abs(target - bub.h) < 0.3) bub.h = target;
+  bub.at = now;
+
+  const a = bub.phase === 'in' ? (now - bub.t0) / IN_MS[bub.style] : 1;
+  const x = bub.phase === 'out' ? (now - bub.t0) / OUT_MS : 0;
+  const d = window.Bubbles.draw(bub.style, { t: now / 1000, a, x, h: bub.h });
+  const key = [bub.style, a, x, bub.h, target, d.wag].join();
+  if (key === bub.key) return; // nothing moved: skip the repaint
+  bub.key = key;
+  artEl.innerHTML = d.art;
+  bubble.style.transform = d.transform || 'none';
+  bubble.style.opacity = d.opacity ?? 1;
+  const closeEl = bubble.querySelector('.close');
+  Object.assign(listEl.style, {
+    left: `${d.list.x}px`, top: `${d.list.y}px`, opacity: d.listOpacity ?? 1,
+    clipPath: `inset(-2px ${d.listClipRight || -2}px ${target - bub.h > 0 ? target - bub.h : -2}px -2px)`,
+  });
+  Object.assign(closeEl.style, { left: `${d.close.x}px`, top: `${d.close.y}px`, opacity: bub.phase === 'shown' ? 1 : 0 });
+}
+function setBubbleStyle(style, preview) {
+  if (!window.Bubbles.has(style)) return;
+  bubbleStyle = style;
+  if (!preview || pending.length || leaving) return;
+  // nothing to show right now: let the new design introduce itself for a moment
+  const html = '<div class="msg info">새 소식은 여기에 알려줄게요!</div>';
+  bubbleHtml = html;
+  if (bub.phase === 'in' || bub.phase === 'shown') listEl.innerHTML = html;
+  clearTimeout(setBubbleStyle.timer);
+  setBubbleStyle.timer = setTimeout(() => { if (bubbleHtml === html) bubbleHtml = null; }, 5000);
+}
+
 function renderBubble(message) {
   if (leaving) return;
-  if (!pending.length && !message) { bubble.classList.remove('show'); return; }
+  if (!pending.length && !message) { bubbleHtml = null; return; } // the old rows stay on it while it leaves
+  // pending is newest first; on the bubble the newest goes to the bottom and older ones move up
   const rows = pending.slice(0, MAX_SHOWN).map((ev, i) => `
     <div class="mr" data-i="${i}" data-tip="${esc(ev.projectName)} !${ev.iid} — ${esc(ev.title)}&#10;${esc(ev.kind === 'merged' ? `merged by ${ev.mergedBy || '?'}` : `by ${ev.author || '?'}`)}">
       <span class="tag ${esc(ev.project)}">${esc(ev.project)}</span>
       <span class="kind ${ev.kind}">${KIND_LABEL[ev.kind] || ev.kind} !${ev.iid}</span>
       <span class="title">${esc(ev.title)}</span>
-    </div>`).join('');
+    </div>`).reverse().join('');
   const more = pending.length > MAX_SHOWN ? `<div class="more">+${pending.length - MAX_SHOWN}개 더</div>` : '';
-  listEl.innerHTML = (message ? `<div class="msg">${esc(message)}</div>` : '') + rows + more;
-  bubble.classList.add('show');
+  bubbleHtml = (message ? `<div class="msg">${esc(message)}</div>` : '') + more + rows;
+  if (bub.phase === 'in' || bub.phase === 'shown') listEl.innerHTML = bubbleHtml;
 }
 listEl.addEventListener('click', (e) => {
   const row = e.target.closest('.mr');
@@ -591,7 +657,9 @@ function hover(x, y) {
   if (drag) { setTip(null); return setIgnore(false); }
   const el = document.elementFromPoint(x, y); // null outside the window
   setIgnore(!(el && el.closest('.hit')));
-  setTip(leaving || !el ? null : el.closest('[data-tip]'), x, y);
+  let target = leaving || !el ? null : el.closest('[data-tip]');
+  if (target === catEl && bubble.classList.contains('show')) target = null; // the MR bubble has that spot
+  setTip(target, x, y);
 }
 window.addEventListener('mousemove', (e) => hover(e.clientX, e.clientY));
 
@@ -611,10 +679,10 @@ function setTip(target, x, y) {
     tipEl.querySelector('.text').textContent = target.dataset.tip;
     let gap = 6;
     if (target === catEl) {
-      // above the ears (or above the MR bubble), so it doesn't cover the face
+      // above the ears, so it doesn't cover the face
       const head = headPx();
       x = head.x;
-      y = bubble.classList.contains('show') ? bubble.offsetTop : head.y - 42 * head.k;
+      y = head.y - 42 * head.k;
       gap = 0;
     }
     // The tail is the pointer: bottom right, or mirrored to the bottom left when that is closer.
@@ -639,7 +707,7 @@ function setTip(target, x, y) {
 // Same crayon look as the cat itself (wobbly line + grain, see the filter in rig.js).
 const TAIL_X = 32; // tail tip, from the right edge
 function tipShape(w, h) {
-  const T = 17, B = h - 26, L = 2, R = w - 2, m = (T + B) / 2; // body top/bottom/left/right/middle
+  const T = 17, B = h - TAIL_H, L = 2, R = w - 2, m = (T + B) / 2; // body top/bottom/left/right/middle
   const d = `M${L} ${m} C${L} ${T + 6} 6 ${T - 4} 9 4 Q11 0 14 4 L20 ${T - 2} Q28 ${T - 4} 37 ${T - 2} L43 4 Q45.5 0 48 4 L54 ${T}
     H${R - 26} C${R - 7} ${T} ${R} ${T + 9} ${R} ${m}
     C${R} ${B - 2} ${R - 5} ${B + 5} ${R - 14} ${B + 12} C${R - 20} ${B + 17} ${R - 22} ${B + 20} ${R - 26} ${B + 23}
@@ -681,7 +749,8 @@ setIgnore(true);
 if (api.onMrEvent) api.onMrEvent(onMrEvent);
 if (api.onClearBubbles) api.onClearBubbles(() => { pending.length = 0; renderBubble(); thinkEl.classList.remove('show'); });
 if (api.onGoodbye) api.onGoodbye(goodbye);
-if (api.getInfo) api.getInfo().then((i) => setChar(i.character));
+if (api.getInfo) api.getInfo().then((i) => { setChar(i.character); setBubbleStyle(i.bubble); });
+if (api.onSetBubble) api.onSetBubble((s) => setBubbleStyle(s, true));
 if (api.onSetChar) api.onSetChar((c) => { setChar(c); bounce('hop'); });
 if (api.onForcePose) {
   api.onForcePose((p) => {
@@ -716,4 +785,4 @@ if (qs.get('pose')) {
   idleLoop();
 }
 requestAnimationFrame(frame);
-window.__meow = { sleepShare, S, run, goTo, turn, groom, walkAround, reactMerged, reactOpened, onMrEvent, goodbye, get posture() { return posture; }, set posture(v) { posture = v; } };
+window.__meow = { sleepShare, S, run, goTo, turn, groom, walkAround, reactMerged, reactOpened, onMrEvent, goodbye, setBubbleStyle, bub, get posture() { return posture; }, set posture(v) { posture = v; } };

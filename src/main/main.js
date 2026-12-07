@@ -5,7 +5,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const WIN_W = 300;
-const WIN_H = 280;
+const WIN_H = 350;
 
 // ---------- config ----------
 function loadConfig() {
@@ -20,7 +20,7 @@ const config = loadConfig();
 
 // ---------- persisted state (seen MR iids) ----------
 const statePath = () => path.join(app.getPath('userData'), 'mr-state.json');
-let state = { initialized: {}, opened: {}, merged: {}, heads: {}, winPos: null, character: 'cheese' };
+let state = { initialized: {}, opened: {}, merged: {}, heads: {}, winPos: null, character: 'cheese', bubble: 'fish' };
 function loadState() {
   try { state = Object.assign(state, JSON.parse(fs.readFileSync(statePath(), 'utf8'))); } catch {}
 }
@@ -39,8 +39,8 @@ let win;
 let tray;
 
 // Keep the window (at least the cat at the bottom) on some display's work area.
-// The cat occupies roughly x 55..245, y 110..280 of the window (the bubble lives above it).
-const CAT_BOX = { l: 55, r: 245, t: 150, b: WIN_H };
+// The cat occupies roughly x 55..245 and the bottom 170px of the window (the bubble lives above it).
+const CAT_BOX = { l: 55, r: 245, t: WIN_H - 130, b: WIN_H };
 function clampPos(x, y, near) {
   const pt = near || { x: Math.round(x + WIN_W / 2), y: Math.round(y + WIN_H - 40) };
   const wa = screen.getDisplayNearestPoint(pt).workArea;
@@ -57,6 +57,8 @@ function defaultPos() {
 }
 
 function createWindow() {
+  // Saved by a version with another window height: keep the cat (bottom of the window) where it was.
+  if (state.winPos && (state.winPos.h || 280) !== WIN_H) state.winPos = { x: state.winPos.x, y: state.winPos.y + (state.winPos.h || 280) - WIN_H, h: WIN_H };
   const saved = state.winPos;
   let pos = saved ? clampPos(saved.x, saved.y) : defaultPos();
   dlog('start', { saved, pos, wa: screen.getPrimaryDisplay().workArea, scale: screen.getPrimaryDisplay().scaleFactor });
@@ -227,7 +229,14 @@ function buildMenu() {
       label: '캐릭터',
       submenu: [['cheese', '노랑이'], ['haku', '하쿠 (고등어)']].map(([id, name]) => ({
         label: name, type: 'radio', checked: state.character === id,
-        click: () => { state.character = id; saveState(); send('set-char', id); },
+        click: () => { state.character = id; saveState(); send('set-char', id); refreshTrayMenu(); },
+      })),
+    },
+    {
+      label: 'MR 말풍선',
+      submenu: [['fish', '생선'], ['can', '참치캔'], ['box', '택배 상자'], ['yarn', '털실']].map(([id, name]) => ({
+        label: name, type: 'radio', checked: state.bubble === id,
+        click: () => { state.bubble = id; saveState(); send('set-bubble', id); refreshTrayMenu(); },
       })),
     },
     { label: '위치 초기화', click: () => {
@@ -239,6 +248,9 @@ function buildMenu() {
     { label: '종료', click: () => sayGoodbye() },
   ]);
 }
+
+// The tray keeps one menu object, so rebuild it when a checked item changes.
+function refreshTrayMenu() { if (tray) tray.setContextMenu(buildMenu()); }
 
 function createTray() {
   const icon = nativeImage.createFromPath(path.join(ROOT, 'assets', 'tray.png'));
@@ -295,7 +307,7 @@ ipcMain.on('drag-end', () => {
   clearInterval(dragTimer);
   if (!win) return;
   const [x, y] = win.getPosition();
-  state.winPos = { x, y };
+  state.winPos = { x, y, h: WIN_H };
   saveState();
 });
 ipcMain.on('goodbye-done', () => app.quit());
@@ -314,7 +326,7 @@ ipcMain.handle('get-cursor', () => {
   const c = screen.getCursorScreenPoint(), b = win.getBounds();
   return { x: c.x - b.x, y: c.y - b.y };
 });
-ipcMain.handle('get-info', () => ({ character: state.character || 'cheese', hasToken: !!config.token, projects: config.projects.map((p) => p.key) }));
+ipcMain.handle('get-info', () => ({ character: state.character || 'cheese', bubble: state.bubble, hasToken: !!config.token, projects: config.projects.map((p) => p.key) }));
 
 // ---------- app lifecycle ----------
 if (!app.requestSingleInstanceLock()) {
