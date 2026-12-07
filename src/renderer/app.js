@@ -557,6 +557,10 @@ function bubbleFrame(now) {
   });
   Object.assign(closeEl.style, { left: `${d.close.x}px`, top: `${d.close.y}px`, opacity: bub.phase === 'shown' ? 1 : 0 });
 }
+function setYarn(hex) {
+  window.Bubbles.setYarnColor(hex);
+  bub.key = ''; // repaint a bubble that is already up
+}
 function setBubbleStyle(style, preview) {
   if (!window.Bubbles.has(style)) return;
   bubbleStyle = style;
@@ -749,7 +753,8 @@ setIgnore(true);
 if (api.onMrEvent) api.onMrEvent(onMrEvent);
 if (api.onClearBubbles) api.onClearBubbles(() => { pending.length = 0; renderBubble(); thinkEl.classList.remove('show'); });
 if (api.onGoodbye) api.onGoodbye(goodbye);
-if (api.getInfo) api.getInfo().then((i) => { setChar(i.character); setBubbleStyle(i.bubble); });
+if (api.getInfo) api.getInfo().then((i) => { setChar(i.character); setBubbleStyle(i.bubble); setYarn(i.yarnColor); });
+if (api.onSetYarn) api.onSetYarn(setYarn);
 if (api.onSetBubble) api.onSetBubble((s) => setBubbleStyle(s, true));
 if (api.onSetChar) api.onSetChar((c) => { setChar(c); bounce('hop'); });
 if (api.onForcePose) {
@@ -785,4 +790,4 @@ if (qs.get('pose')) {
   idleLoop();
 }
 requestAnimationFrame(frame);
-window.__meow = { sleepShare, S, run, goTo, turn, groom, walkAround, reactMerged, reactOpened, onMrEvent, goodbye, setBubbleStyle, bub, get posture() { return posture; }, set posture(v) { posture = v; } };
+window.__meow = { sleepShare, S, run, goTo, turn, groom, walkAround, reactMerged, reactOpened, onMrEvent, goodbye, setBubbleStyle, setYarn, bub, get posture() { return posture; }, set posture(v) { posture = v; } };

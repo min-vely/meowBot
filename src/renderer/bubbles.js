@@ -29,10 +29,21 @@ const FILTER = `<defs><filter id="bubbleCrayon" x="-10%" y="-15%" width="120%" h
 const crayon = (s) => `<g filter="url(#bubbleCrayon)" stroke-linejoin="round" stroke-linecap="round">${s}</g>`;
 
 // ---------- yarn: a ball rolls around and its thread becomes the frame ----------
+// The thread colour can be changed in the settings window; the shading follows from it.
+const YARN_DEFAULT = '#f48a9a';
+let wool = { base: YARN_DEFAULT, twist: '#cf5f74', light: '#ffc0ca' };
+function setYarnColor(hex) {
+  if (!/^#[0-9a-f]{6}$/.test(hex)) return;
+  if (hex === YARN_DEFAULT) { wool = { base: hex, twist: '#cf5f74', light: '#ffc0ca' }; return; }
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const mix = (to, k) => `rgb(${c.map((n) => Math.round(lerp(n, to, k))).join(' ')})`;
+  const dark = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 < 70; // on very dark wool the twist must be lighter to show
+  wool = { base: hex, twist: dark ? mix(255, 0.28) : mix(0, 0.24), light: mix(255, 0.5) };
+}
 const probe = document.createElementNS('http://www.w3.org/2000/svg', 'path');
 function yarn({ a, x, h }) {
   const B = -8, T = B - h - 25, L = 22, R = 264, r = 18;
-  const C = '#f48a9a', CD = '#cf5f74';
+  const C = wool.base, CD = wool.twist;
   const d = `M${R - 6} ${B} H${L + r} Q${L} ${B} ${L} ${B - r} V${T + r} Q${L} ${T} ${L + r} ${T} H${R - r} Q${R} ${T} ${R} ${T + r} V${B - 8}`;
   probe.setAttribute('d', d);
   const len = probe.getTotalLength();
@@ -57,7 +68,7 @@ function yarn({ a, x, h }) {
       `<g transform="translate(${q.x + roll} ${q.y}) rotate(${len * p * 3 + roll * 4})">
         <circle r="17" fill="${C}" stroke="${INK}" stroke-width="3.6"/>
         <g fill="none" stroke="${CD}" stroke-width="2.1"><path d="M-14 -6 Q0 -16 13 -7 M-16 1 Q0 -9 16 0 M-14 8 Q0 -2 14 7"/>
-        <path d="M-5 14 Q-12 2 -4 -14 M3 15 Q-3 4 5 -15" stroke="#ffc0ca"/></g></g>`),
+        <path d="M-5 14 Q-12 2 -4 -14 M3 15 Q-3 4 5 -15" stroke="${wool.light}"/></g></g>`),
   };
 }
 
@@ -157,6 +168,8 @@ function fish({ t, a, x, h }) {
 
 const STYLES = { yarn, box, can, fish };
 window.Bubbles = {
+  YARN_DEFAULT,
+  setYarnColor,
   has: (style) => Object.hasOwn(STYLES, style),
   draw: (style, p) => { const d = STYLES[style](p); return { ...d, art: FILTER + d.art }; },
 };

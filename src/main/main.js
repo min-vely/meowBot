@@ -20,7 +20,7 @@ const config = loadConfig();
 
 // ---------- persisted state (seen MR iids) ----------
 const statePath = () => path.join(app.getPath('userData'), 'mr-state.json');
-let state = { initialized: {}, opened: {}, merged: {}, heads: {}, winPos: null, character: 'cheese', bubble: 'fish' };
+let state = { initialized: {}, opened: {}, merged: {}, heads: {}, winPos: null, character: 'cheese', bubble: 'fish', yarnColor: '#f48a9a' };
 function loadState() {
   try { state = Object.assign(state, JSON.parse(fs.readFileSync(statePath(), 'utf8'))); } catch {}
 }
@@ -196,12 +196,37 @@ function projectUrl(p, st) {
   return `${config.gitlabHost}/${p.path}/-/merge_requests?sort=created_date&state=${st}`;
 }
 
+// ---------- yarn colour settings ----------
+let yarnWin = null;
+function openYarnWindow() {
+  if (yarnWin) { yarnWin.show(); yarnWin.focus(); return; }
+  yarnWin = new BrowserWindow({
+    width: 340, height: 532, useContentSize: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    title: '털실 색깔', icon: path.join(ROOT, 'assets', 'icon.png'), backgroundColor: '#fffaf0', alwaysOnTop: true, show: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  yarnWin.removeMenu();
+  yarnWin.once('ready-to-show', () => yarnWin && yarnWin.show());
+  yarnWin.on('closed', () => { yarnWin = null; });
+  yarnWin.loadFile(path.join(ROOT, 'src', 'renderer', 'yarn.html'));
+}
+// Arrives continuously while a slider is dragged: recolour at once, write to disk when it settles.
+let yarnSaveTimer = null;
+ipcMain.on('yarn-color', (_e, hex) => {
+  if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/.test(hex)) return;
+  state.yarnColor = hex;
+  send('set-yarn', hex);
+  clearTimeout(yarnSaveTimer);
+  yarnSaveTimer = setTimeout(saveState, 300);
+});
+
 // Quit from the menu: the cat waves and dives into a hole first. Choosing it again quits right away,
 // and the timer makes sure the app still closes if the renderer never answers.
 let goodbyeTimer = null;
 function sayGoodbye() {
   if (goodbyeTimer || !win || win.isDestroyed()) return app.quit();
   goodbyeTimer = setTimeout(() => app.quit(), 12000);
+  if (yarnWin) yarnWin.close();
   send('goodbye');
 }
 
@@ -234,10 +259,14 @@ function buildMenu() {
     },
     {
       label: 'MR 말풍선',
-      submenu: [['fish', '생선'], ['can', '참치캔'], ['box', '택배 상자'], ['yarn', '털실']].map(([id, name]) => ({
-        label: name, type: 'radio', checked: state.bubble === id,
-        click: () => { state.bubble = id; saveState(); send('set-bubble', id); refreshTrayMenu(); },
-      })),
+      submenu: [
+        ...[['fish', '생선'], ['can', '참치캔'], ['box', '택배 상자'], ['yarn', '털실']].map(([id, name]) => ({
+          label: name, type: 'radio', checked: state.bubble === id,
+          click: () => { state.bubble = id; saveState(); send('set-bubble', id); refreshTrayMenu(); },
+        })),
+        { type: 'separator' },
+        { label: '털실 색깔 바꾸기…', click: () => openYarnWindow() },
+      ],
     },
     { label: '위치 초기화', click: () => {
       const p = defaultPos();
@@ -326,7 +355,7 @@ ipcMain.handle('get-cursor', () => {
   const c = screen.getCursorScreenPoint(), b = win.getBounds();
   return { x: c.x - b.x, y: c.y - b.y };
 });
-ipcMain.handle('get-info', () => ({ character: state.character || 'cheese', bubble: state.bubble, hasToken: !!config.token, projects: config.projects.map((p) => p.key) }));
+ipcMain.handle('get-info', () => ({ character: state.character || 'cheese', bubble: state.bubble, yarnColor: state.yarnColor, hasToken: !!config.token, projects: config.projects.map((p) => p.key) }));
 
 // ---------- app lifecycle ----------
 if (!app.requestSingleInstanceLock()) {
@@ -343,5 +372,6 @@ if (!app.requestSingleInstanceLock()) {
       setInterval(poll, Math.max(20, config.pollSeconds) * 1000);
     });
   });
+  app.on('before-quit', () => { if (yarnSaveTimer) saveState(); });
   app.on('window-all-closed', () => app.quit());
 }

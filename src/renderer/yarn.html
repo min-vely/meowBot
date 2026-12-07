@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>털실 색깔</title>
+  <link rel="stylesheet" href="yarn.css">
+</head>
+<body>
+  <div id="preview"><svg viewBox="0 -62 300 92"></svg><span>이 색으로 알려줄게요!</span></div>
+
+  <div id="pad" tabindex="0" aria-label="채도와 밝기"><i></i></div>
+  <input id="hue" type="range" min="0" max="360" step="1" aria-label="색상">
+
+  <div id="swatches"></div>
+
+  <div id="rgb">
+    <label for="r">R</label><input id="r" type="range" min="0" max="255"><input id="rn" type="number" min="0" max="255" aria-label="R 값">
+    <label for="g">G</label><input id="g" type="range" min="0" max="255"><input id="gn" type="number" min="0" max="255" aria-label="G 값">
+    <label for="b">B</label><input id="b" type="range" min="0" max="255"><input id="bn" type="number" min="0" max="255" aria-label="B 값">
+  </div>
+
+  <div id="foot">
+    <input id="hex" type="text" maxlength="7" spellcheck="false" aria-label="색상 코드">
+    <button id="reset">기본값으로</button>
+    <button id="close">닫기</button>
+  </div>
+  <script src="bubbles.js"></script>
+  <script src="yarn.js"></script>
+</body>
+</html>
