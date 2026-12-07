@@ -194,6 +194,15 @@ function projectUrl(p, st) {
   return `${config.gitlabHost}/${p.path}/-/merge_requests?sort=created_date&state=${st}`;
 }
 
+// Quit from the menu: the cat waves and dives into a hole first. Choosing it again quits right away,
+// and the timer makes sure the app still closes if the renderer never answers.
+let goodbyeTimer = null;
+function sayGoodbye() {
+  if (goodbyeTimer || !win || win.isDestroyed()) return app.quit();
+  goodbyeTimer = setTimeout(() => app.quit(), 12000);
+  send('goodbye');
+}
+
 function buildMenu() {
   return Menu.buildFromTemplate([
     ...config.projects.map((p) => ({ label: `${p.key} · ${p.name} 열린 MR`, click: () => shell.openExternal(projectUrl(p, 'opened')) })),
@@ -227,7 +236,7 @@ function buildMenu() {
       state.winPos = null; saveState();
     } },
     { type: 'separator' },
-    { label: '종료', click: () => app.quit() },
+    { label: '종료', click: () => sayGoodbye() },
   ]);
 }
 
@@ -289,6 +298,7 @@ ipcMain.on('drag-end', () => {
   state.winPos = { x, y };
   saveState();
 });
+ipcMain.on('goodbye-done', () => app.quit());
 ipcMain.on('open-url', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
 ipcMain.on('context-menu', () => buildMenu().popup({ window: win }));
 ipcMain.on('set-ignore-mouse', (_e, ignore) => {

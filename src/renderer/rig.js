@@ -44,9 +44,20 @@ const POSES = {
     fnx: 134, fny: 158, ffx: 124, ffy: 158, bnx: 86, bny: 158, bfx: 76, bfy: 158, haunch: 0.9, tailA: 0, tailC: -4 },
   beg: { tailFront: 0, tailTurn: 0, legS: 1, hx: 94, hy: 132, hr: 30, cx: 102, cy: 104, cr: 25, headX: 106, headY: 66, headRot: 0, headS: 1,
     fnx: 126, fny: 98, ffx: 116, ffy: 92, bnx: 112, bny: 158, bfx: 102, bfy: 158, haunch: 1, tailA: -70, tailC: -9 },
+  // low in front, rump up, eyeing the hole
+  pounce: { tailFront: 0, tailTurn: 0, legS: 1, hx: 80, hy: 122, hr: 28, cx: 120, cy: 132, cr: 26, headX: 146, headY: 112, headRot: 8, headS: 0.98,
+    fnx: 138, fny: 158, ffx: 130, ffy: 158, bnx: 84, bny: 158, bfx: 74, bfy: 158, haunch: 0.9, tailA: 30, tailC: 8 },
+  // stretched out in the air: front paws together ahead of the head, hind paws together behind (spin turns it nose-down)
+  dive: { tailFront: 0, tailTurn: 0, legS: 1, hx: 78, hy: 112, hr: 25, cx: 117, cy: 112, cr: 23, headX: 131, headY: 99, headRot: 0, headS: 0.96,
+    fnx: 164, fny: 126, ffx: 161, ffy: 121, bnx: 47, bny: 123, bfx: 45, bfy: 118, haunch: 0.5, tailA: 10, tailC: 2 },
 };
+// beans: 0..1, front paws turned so the pink pads on the sole show. Every pose resets it, so it never sticks.
+for (const p of Object.values(POSES)) p.beans = 0;
 const FACE = { eye: 1, happy: 0, mouth: 0, tongue: 0, ear: 0, pupil: 0.6, puff: 0, earOut: 0 };
-const EXTRA = { dir: 1, gait: 0, tailSway: 1, breath: 1, tailFront: 0, tailTurn: 0 };
+const EXTRA = { dir: 1, gait: 0, tailSway: 1, breath: 1, tailFront: 0, tailTurn: 0,
+  // whole-body motion: lift = vertical offset (+ down), shift = forward offset, spin = degrees nose-down
+  lift: 0, shift: 0, spin: 0,
+  hole: 0, sink: 0 }; // hole: 0..1 how far the floor hole is open, sink: 1 = the cat is going into it
 // ---------- helpers ----------
 const f = (n) => Math.round(n * 10) / 10;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -59,12 +70,18 @@ function tube(d, w, col) {
 }
 
 // A soft stubby leg ending in a little bean paw.
-function leg(root, paw, bend, w, col, pawCol) {
+const BEAN = '#f9b4c0';
+function leg(root, paw, bend, w, col, pawCol, beans = 0) {
   const [rx, ry] = root, [px, py] = paw;
   const mx = (rx + px) / 2 - bend * 3, my = (ry + py) / 2;
   const d = `M${f(rx)} ${f(ry)} Q${f(mx)} ${f(my)} ${f(px)} ${f(py - 3)}`;
+  // showing the sole: the paw gets rounder, with one big pad and three toe pads pointing away from the leg
+  const rx0 = lerp(w / 2 + 2.2, 9.6, beans), ry0 = lerp(w / 2 - 0.6, 9.6, beans);
+  const ang = (Math.atan2(py - ry, px - rx) * 180) / Math.PI + 90;
+  const pads = beans < 0.05 ? '' : `<g transform="translate(${f(px + 1.5)} ${f(py - 3.2)}) rotate(${f(ang)}) scale(${f(beans * 100) / 100})" fill="${BEAN}">
+      <circle cx="0" cy="2.6" r="3.5"/><circle cx="-4.7" cy="-2.2" r="1.9"/><circle cx="0" cy="-4.6" r="1.9"/><circle cx="4.7" cy="-2.2" r="1.9"/></g>`;
   return tube(d, w, col) +
-    `<ellipse cx="${f(px + 1.5)}" cy="${f(py - 3.2)}" rx="${f(w / 2 + 2.2)}" ry="${f(w / 2 - 0.6)}" fill="${pawCol}" stroke="${C.ink}" stroke-width="${OL}"/>`;
+    `<ellipse cx="${f(px + 1.5)}" cy="${f(py - 3.2)}" rx="${f(rx0)}" ry="${f(ry0)}" fill="${pawCol}" stroke="${C.ink}" stroke-width="${OL}"/>` + pads;
 }
 
 function tail(s, t) {
@@ -297,7 +314,22 @@ function gaitOffset(phase, offset) {
   return [-STRIDE / 2 + STRIDE * q, -Math.sin(Math.PI * q) * 5];
 }
 
+// Hole in the floor, just ahead of the cat. While sinking, the cat is clipped at the hole's front rim.
+const HOLE = { ahead: 60, y: 156, rx: 42, ry: 8.5 };
+const PIVOT = { x: 95, y: 112 }; // body centre, for spin
+function holeParts(s) {
+  if (s.hole < 0.01) return { back: '', clip: '' };
+  const x = 100 + HOLE.ahead * Math.sign(s.dir || 1), y = HOLE.y;
+  const rx = HOLE.rx * s.hole, ry = HOLE.ry * s.hole;
+  return {
+    back: `<defs><clipPath id="holeClip"><path d="M-200 -300 H400 V${y} H${f(x + rx)} A${f(rx)} ${f(ry)} 0 0 1 ${f(x - rx)} ${y} H-200 Z"/></clipPath></defs>
+      <ellipse cx="${f(x)}" cy="${y}" rx="${f(rx)}" ry="${f(ry)}" fill="#3b3431" stroke="${C.ink}" stroke-width="${f(OL * 0.8)}"/>`,
+    clip: s.sink > 0.5 ? ' clip-path="url(#holeClip)"' : '',
+  };
+}
+
 function renderCat(s, t, phase) {
+  const hole = holeParts(s);
   const g = s.gait;
   const off = (o) => { const [x, y] = gaitOffset(phase, o); return [x * g, y * g]; };
   const bob = Math.sin(phase * Math.PI * 4) * 1.2 * g;
@@ -307,6 +339,7 @@ function renderCat(s, t, phase) {
   // keep a slimmer body resting on the same ground line
   b.hy += s.hr * (1 - CH.body) * 0.5; b.cy += s.cr * (1 - CH.body) * 0.3;
   const LW = CH.legW;
+  const sole = (pawY) => b.beans * Math.min(1, Math.max(0, (150 - pawY) / 30)); // only a raised paw shows its sole
   // Neck: outlined tube behind the torso, then the same tube without outline on top,
   // so it joins the body seamlessly.
   const nd = `M${f(b.cx - b.cr * 0.1)} ${f(b.cy - b.cr * 0.2)} L${f(b.headX - 4)} ${f(b.headY + 10)}`;
@@ -324,7 +357,7 @@ function renderCat(s, t, phase) {
   const flip = `translate(100 0) scale(${f(d * 100) / 100} 1) translate(-100 0)`;
   return `<svg viewBox="0 0 200 170" xmlns="http://www.w3.org/2000/svg">
     <defs>
-      <filter id="wobble" x="-5%" y="-5%" width="110%" height="110%">
+      <filter id="wobble" x="-15%" y="-15%" width="130%" height="130%">
         <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4" result="n"/>
         <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G" result="disp"/>
         ${CH.crayon ? `<feTurbulence type="fractalNoise" baseFrequency="1.3" numOctaves="1" seed="9" result="g"/>
@@ -333,10 +366,11 @@ function renderCat(s, t, phase) {
         <feMerge><feMergeNode in="disp"/><feMergeNode in="speck"/></feMerge>` : ''}
       </filter>
     </defs>
-    <ellipse cx="${f(100 + ((b.hx + b.cx) / 2 - 100) * d)}" cy="160" rx="${f(Math.abs(b.cx - b.hx) / 2 + 30)}" ry="4" fill="rgba(0,0,0,.08)"/>
-    <g filter="url(#wobble)"><g transform="${flip}">
+    <ellipse cx="${f(100 + ((b.hx + b.cx) / 2 + s.shift - 100) * d)}" cy="160" rx="${f(Math.abs(b.cx - b.hx) / 2 + 30)}" ry="4" fill="rgba(0,0,0,.08)" opacity="${s.sink > 0.5 ? 0 : f(Math.max(0, 1 - Math.abs(s.lift) / 60))}"/>
+    ${hole.back}
+    <g${hole.clip}><g transform="translate(${f(s.shift * d)} ${f(s.lift)}) rotate(${f(s.spin * d)} ${f(100 + (PIVOT.x - 100) * d)} ${PIVOT.y})"><g filter="url(#wobble)"><g transform="${flip}">
       ${leg(bfRoot, pw(b.bfx, b.bfy, 0.5), -1, 13 * LW, C.tabby, C.white)}
-      ${leg(ffRoot, pw(b.ffx, b.ffy, 0.75), 1, 12 * LW, C.white, C.white)}
+      ${leg(ffRoot, pw(b.ffx, b.ffy, 0.75), 1, 12 * LW, C.white, C.white, sole(b.ffy))}
       ${b.tailFront > 0.5 ? '' : tail(b, t)}
       ${leg(bnRoot, pw(b.bnx, b.bny, 0), -1, 14 * LW, C.tabby, C.white)}
       ${neckBack}
@@ -347,8 +381,8 @@ function renderCat(s, t, phase) {
       ${neck}
       ${head(b)}
       ${head(b, 'face')}
-      ${leg(fnRoot, pw(b.fnx, b.fny, 0.25), 1, 13 * LW, C.white, C.white)}
-    </g></g>
+      ${leg(fnRoot, pw(b.fnx, b.fny, 0.25), 1, 13 * LW, C.white, C.white, sole(b.fny))}
+    </g></g></g></g>
   </svg>`;
 }
 

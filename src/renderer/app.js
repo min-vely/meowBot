@@ -43,8 +43,10 @@ function ctx(id, speed = 1) {
   };
 }
 let turnTarget = null; // direction a turn in progress is heading to
+let leaving = false; // saying goodbye before quitting: nothing may interrupt it any more
 
 function run(fn, speed = 1) {
+  if (leaving) return new Promise(() => {});
   const id = ++runId;
   walk = null;
   // Freeze whatever the previous script was animating, right where it is. Otherwise its
@@ -312,6 +314,48 @@ function reactMerged() {
 }
 let waving = false;
 
+// Quit: wave goodbye, then dive into a hole in the floor. Main closes the app on goodbyeDone.
+function goodbye() {
+  if (leaving) return;
+  pending.length = 0;
+  renderBubble();
+  thinkEl.classList.remove('show');
+  run(async (quick) => {
+    if (posture === 'sleep' || posture === 'loaf') await quick.to({ eye: 1 }, 500);
+    await goTo(quick, 'sit');
+    const c = ctx(runId); // awake and seated: normal speed from here on
+    await c.to({ ...FACE, headRot: 0, tailSway: 1 }, 200);
+    // one paw up next to the face, waving side to side
+    const paw = { fnx: 143, fny: 98 }; // about as long as the leg is when sitting
+    await c.to({ ...paw, beans: 1, happy: 1, mouth: 1, ear: 0.6, headRot: -5 }, 380);
+    for (let i = 0; i < 4; i++) {
+      await c.to({ fnx: paw.fnx + 4, fny: paw.fny + 5, headRot: -7 }, 190);
+      await c.to({ fnx: paw.fnx - 5, fny: paw.fny - 4, headRot: -3 }, 190);
+    }
+    await c.pose('sit', 380, { ...FACE });
+    // a hole opens just ahead: get low, eye it, wiggle the rump
+    await Promise.all([c.pose('pounce', 600, { shift: -22, pupil: 0.75, ear: 0.5 }), c.to({ hole: 1 }, 450, easeOut)]);
+    for (let i = 0; i < 3; i++) { await c.to({ hx: POSES.pounce.hx - 3 }, 90); await c.to({ hx: POSES.pounce.hx + 3 }, 90); }
+    // leap in an arc and dive in: front paws, head, body, hind paws
+    const UP = 460, FALL = 760, TURN = UP + 270; // nose-down just before the paws reach the hole
+    const noseUpThenDown = (q) => (q < 0.2 ? -0.28 * Math.sin((Math.PI * q) / 0.4) : -0.28 + 1.28 * easeIO((q - 0.2) / 0.8));
+    await Promise.all([
+      c.pose('dive', 340, { ear: -1.5 }, easeOut),
+      c.to({ spin: 88 }, TURN, noseUpThenDown),
+      c.to({ shift: 53 }, TURN, (q) => q),
+      (async () => {
+        await c.to({ lift: -88 }, UP, easeOut);
+        S.sink = 1;
+        await c.to({ lift: 215 }, FALL, (q) => q * q);
+      })(),
+    ]);
+    await c.wait(150);
+    await c.to({ hole: 0 }, 260);
+    await c.wait(120);
+  }, 0.45).then(() => api.goodbyeDone && api.goodbyeDone());
+  leaving = true;
+}
+
 function pet() {
   run(async (c) => {
     if (posture === 'sleep') {
@@ -461,6 +505,7 @@ const MAX_SHOWN = 4;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
 function renderBubble(message) {
+  if (leaving) return;
   if (!pending.length && !message) { bubble.classList.remove('show'); return; }
   const rows = pending.slice(0, MAX_SHOWN).map((ev, i) => `
     <div class="mr" data-i="${i}" title="${esc(ev.projectName)} !${ev.iid} — ${esc(ev.title)}&#10;${esc(ev.kind === 'merged' ? `merged by ${ev.mergedBy || '?'}` : `by ${ev.author || '?'}`)}">
@@ -484,6 +529,7 @@ bubble.querySelector('.close').addEventListener('click', () => { pending.length 
 const KIND_LABEL = { opened: '새 MR', merged: '머지', updated: '새 커밋' };
 
 function onMrEvent(ev) {
+  if (leaving) return;
   // A merge or another push supersedes an earlier "new commits" row for the same MR.
   for (let i = pending.length - 1; i >= 0; i--) {
     const p = pending[i];
@@ -499,7 +545,7 @@ function onMrEvent(ev) {
 // ---------- petting & dragging ----------
 let drag = null;
 catEl.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || leaving) return;
   drag = { x: e.screenX, y: e.screenY, cx: e.clientX, cy: e.clientY, moved: false };
   catEl.setPointerCapture(e.pointerId);
 });
@@ -551,6 +597,7 @@ setIgnore(true);
 // ---------- wiring ----------
 if (api.onMrEvent) api.onMrEvent(onMrEvent);
 if (api.onClearBubbles) api.onClearBubbles(() => { pending.length = 0; renderBubble(); thinkEl.classList.remove('show'); });
+if (api.onGoodbye) api.onGoodbye(goodbye);
 if (api.getInfo) api.getInfo().then((i) => setChar(i.character));
 if (api.onSetChar) api.onSetChar((c) => { setChar(c); bounce('hop'); });
 if (api.onForcePose) {
@@ -586,4 +633,4 @@ if (qs.get('pose')) {
   idleLoop();
 }
 requestAnimationFrame(frame);
-window.__meow = { sleepShare, S, run, goTo, turn, groom, walkAround, reactMerged, reactOpened, onMrEvent, get posture() { return posture; }, set posture(v) { posture = v; } };
+window.__meow = { sleepShare, S, run, goTo, turn, groom, walkAround, reactMerged, reactOpened, onMrEvent, goodbye, get posture() { return posture; }, set posture(v) { posture = v; } };
