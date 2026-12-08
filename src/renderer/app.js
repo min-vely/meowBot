@@ -587,13 +587,19 @@ function renderBubble(message) {
   bubbleHtml = (message ? `<div class="msg">${esc(message)}</div>` : '') + more + rows;
   if (bub.phase === 'in' || bub.phase === 'shown') listEl.innerHTML = bubbleHtml;
 }
-listEl.addEventListener('click', (e) => {
+// Take the clicked row off the bubble and return its MR.
+function takeRow(e) {
   const row = e.target.closest('.mr');
-  if (!row) return;
+  if (!row) return null;
   const [ev] = pending.splice(Number(row.dataset.i), 1);
-  if (ev && api.openUrl) api.openUrl(ev.url);
   renderBubble();
+  return ev;
+}
+listEl.addEventListener('click', (e) => {
+  const ev = takeRow(e);
+  if (ev && api.openUrl) api.openUrl(ev.url);
 });
+listEl.addEventListener('contextmenu', (e) => { e.preventDefault(); takeRow(e); }); // seen it: no link
 bubble.querySelector('.close').addEventListener('click', () => { pending.length = 0; renderBubble(); });
 
 const KIND_LABEL = { opened: '새 MR', merged: '머지', updated: '새 커밋' };
