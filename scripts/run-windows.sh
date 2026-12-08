@@ -16,8 +16,16 @@ rsync -a --delete --exclude node_modules --exclude .git "$SRC/" "$DEST/"
 cd "$DEST"   # a /mnt/c cwd so cmd.exe doesn't complain about UNC paths
 
 # Stop a running instance (only our meow electron, not other electron apps) and wait until it is really gone:
-# while it still holds the single-instance lock, a new one would quit right away.
-powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"name='electron.exe'\" | Where-Object { \$_.CommandLine -like '*\\meow*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force; Wait-Process -Id \$_.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }" >/dev/null 2>&1 || true
+# while it still holds the single-instance lock, a new one would quit right away. One that hangs can take a while.
+stop_meow() {
+  local left
+  left="$(powershell.exe -NoProfile -Command "
+    function Get-Meow { Get-CimInstance Win32_Process -Filter \"name='electron.exe'\" | Where-Object { \$_.CommandLine -like '*\\meow*' } }
+    for (\$i = 0; \$i -lt 60 -and @(Get-Meow).Count; \$i++) { Get-Meow | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 500 }
+    @(Get-Meow).Count" </dev/null | tr -d '\r')"
+  [ "$left" = 0 ] || { echo "error: the old meow does not stop (${left:-?} processes left)" >&2; exit 1; }
+}
+stop_meow
 
 if [ ! -f node_modules/electron/dist/electron.exe ]; then
   echo "Installing Electron on the Windows side (first run only)..."
@@ -27,9 +35,20 @@ fi
 TOKEN="${MEOW_GITLAB_TOKEN:-$(glab config get token --host "$HOST" 2>/dev/null || true)}"
 [ -z "$TOKEN" ] && echo "warning: no GitLab token (glab auth login --hostname $HOST)" >&2
 
-MEOW_DEBUG="${MEOW_DEBUG:-}" MEOW_GITLAB_TOKEN="$TOKEN" WSLENV="MEOW_GITLAB_TOKEN:MEOW_DEBUG${WSLENV:+:$WSLENV}" \
-  powershell.exe -NoProfile -Command "Start-Process -FilePath '$WIN_LOCAL\\meow\\node_modules\\electron\\dist\\electron.exe' -ArgumentList '.' -WorkingDirectory '$WIN_LOCAL\\meow'" </dev/null >/dev/null 2>&1
-sleep 2
-ALIVE="$(powershell.exe -NoProfile -Command "@(Get-CimInstance Win32_Process -Filter \"name='electron.exe'\" | Where-Object { \$_.CommandLine -like '*\\meow*' }).Count" </dev/null | tr -d '\r')"
-if [ "${ALIVE:-0}" = 0 ]; then echo "error: meow did not stay running, try again" >&2; exit 1; fi
-echo "meow is running 🐱  (right-click the cat for the menu)"
+# The app writes this file once the cat's window has loaded. A process that merely exists proves nothing:
+# right after login it can hang without ever showing the cat, so then it is started again.
+READY="$DEST/.ready"
+for try in 1 2 3; do
+  rm -f "$READY"
+  MEOW_READY_FILE="$WIN_LOCAL\\meow\\.ready" MEOW_DEBUG="${MEOW_DEBUG:-}" MEOW_GITLAB_TOKEN="$TOKEN" \
+    WSLENV="MEOW_READY_FILE:MEOW_GITLAB_TOKEN:MEOW_DEBUG${WSLENV:+:$WSLENV}" \
+    powershell.exe -NoProfile -Command "Start-Process -FilePath '$WIN_LOCAL\\meow\\node_modules\\electron\\dist\\electron.exe' -ArgumentList '.' -WorkingDirectory '$WIN_LOCAL\\meow'" </dev/null >/dev/null 2>&1 || true
+  for _ in $(seq 60); do
+    if [ -f "$READY" ]; then echo "$(date '+%F %T') meow is running 🐱  (right-click the cat for the menu)"; exit 0; fi
+    sleep 1
+  done
+  echo "$(date '+%F %T') meow did not come up (try $try)" >&2
+  stop_meow
+done
+echo "error: meow did not start" >&2
+exit 1

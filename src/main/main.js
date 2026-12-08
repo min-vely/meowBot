@@ -96,7 +96,7 @@ function send(channel, payload) {
 // ---------- GitLab polling ----------
 async function api(p) {
   const url = `${config.gitlabHost}/api/v4/${p}`;
-  const res = await net.fetch(url, { headers: { 'PRIVATE-TOKEN': config.token } });
+  const res = await net.fetch(url, { headers: { 'PRIVATE-TOKEN': config.token }, signal: AbortSignal.timeout(30000) }); // a request that hangs would stop all later polls
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   return res.json();
 }
@@ -381,6 +381,8 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
     createTray();
     win.webContents.once('did-finish-load', () => {
+      // tells run-windows.sh that the cat is up
+      if (process.env.MEOW_READY_FILE) try { fs.writeFileSync(process.env.MEOW_READY_FILE, ''); } catch (e) { console.error('ready file', e); }
       if (!config.token) send('status', { error: '토큰 없음: scripts/run-windows.sh 로 실행하거나 config.json 에 token 설정' });
       poll();
       setInterval(poll, Math.max(20, config.pollSeconds) * 1000);
