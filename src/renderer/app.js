@@ -400,7 +400,8 @@ function resumeIdleSoon() {
 // With 랜덤 chosen in the menu, the cat turns into another one every now and then. It waits for a quiet moment;
 // once started, the change goes on over whatever the cat does, so a sleeping cat just sleeps on.
 const MORPH_MS = 3000;
-const nextChange = () => performance.now() + rand(8, 12) * 60 * 1000;
+let testing = false; // 테스트 → 랜덤 고앵
+const nextChange = () => performance.now() + (testing ? 15 : rand(8, 12) * 60) * 1000;
 let changeAt = Infinity; // Infinity: 랜덤 is off
 let morph = null; // { from, to, t0 }
 function morphFrame(now) {
@@ -414,8 +415,14 @@ function morphFrame(now) {
   }
   return morph && { from: morph.from, to: morph.to, p: easeIO(Math.max(0, now - morph.t0) / MORPH_MS) };
 }
+// 'now': the first change comes right away, 'test': the same, then every 15 seconds, 'later': at the usual pace
+function setRandom(mode) {
+  testing = mode === 'test';
+  changeAt = mode === 'later' ? nextChange() : 0;
+}
 function chooseChar(id) { // picked by hand: at once, and no more random changes
   changeAt = Infinity;
+  testing = false;
   morph = null;
   character = id;
   setChar(id);
@@ -857,7 +864,7 @@ if (api.getInfo) api.getInfo().then((i) => { chooseChar(i.character); if (i.rand
 if (api.onSetYarn) api.onSetYarn(setYarn);
 if (api.onSetBubble) api.onSetBubble((s) => setBubbleStyle(s, true));
 if (api.onSetChar) api.onSetChar((c) => { chooseChar(c); bounce('hop'); });
-if (api.onSetRandom) api.onSetRandom(() => { changeAt = 0; }); // the first change comes right away
+if (api.onSetRandom) api.onSetRandom(setRandom);
 if (api.onForcePose) {
   api.onForcePose((p) => {
     run(async (c) => {

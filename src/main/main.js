@@ -232,6 +232,16 @@ function sayGoodbye() {
   send('goodbye');
 }
 
+// 테스트 → 랜덤 고앵: a change every 15 seconds. Not saved; switching it off goes back to what 캐릭터 says.
+let randomTest = false;
+function toggleRandomTest() {
+  randomTest = !randomTest;
+  if (randomTest) send('set-random', 'test');
+  else if (state.random) send('set-random', 'later');
+  else send('set-char', state.character);
+  refreshTrayMenu();
+}
+
 function buildMenu() {
   return Menu.buildFromTemplate([
     ...config.projects.flatMap((p) => [
@@ -252,16 +262,18 @@ function buildMenu() {
         { label: '그루밍', click: () => send('force-pose', 'groom') },
         { label: '산책', click: () => send('force-pose', 'walk') },
         { label: '식빵 굽기', click: () => send('force-pose', 'loaf') },
+        { type: 'separator' },
+        { label: '랜덤 고앵 (15초마다)', type: 'checkbox', checked: randomTest, click: () => toggleRandomTest() },
       ],
     },
     {
       label: '캐릭터',
       submenu: [
         // No separator below it: that would make two radio groups, and Electron always checks one item in each.
-        { label: '랜덤', type: 'radio', checked: state.random, click: () => { state.random = true; saveState(); send('set-random'); refreshTrayMenu(); } },
+        { label: '랜덤', type: 'radio', checked: state.random, click: () => { state.random = true; randomTest = false; saveState(); send('set-random', 'now'); refreshTrayMenu(); } },
         ...Object.entries(CHARACTERS).map(([id, { name }]) => ({
           label: name, type: 'radio', checked: !state.random && state.character === id,
-          click: () => { state.character = id; state.random = false; saveState(); send('set-char', id); refreshTrayMenu(); },
+          click: () => { state.character = id; state.random = false; randomTest = false; saveState(); send('set-char', id); refreshTrayMenu(); },
         })),
       ],
     },
