@@ -8,10 +8,11 @@
 const { CHARACTERS, DEFAULT_CHARACTER } = window.Characters;
 const C = {}, TIP = {};
 let CH, OL; // OL: outline width (viewBox units)
-function setChar(name) {
+// shape: proportions to use instead of the cat's own, while it changes into another one
+function setChar(name, shape) {
   const ch = CHARACTERS[name] || CHARACTERS[DEFAULT_CHARACTER];
   const c = ch.colors;
-  CH = ch.look;
+  CH = shape ? { ...ch.look, ...shape } : ch.look;
   OL = CH.ol;
   // 'none' paints nothing in SVG, so a missing patch or stripe just leaves the fur showing
   Object.assign(C, c, { stripe: c.stripe || 'none', spot: c.spot || null, spot2: c.spot2 || null, tip: c.tip || 'none', belly: c.belly || 'none', blaze: c.blaze || 'none',
@@ -548,16 +549,60 @@ function speckParts() {
         <feComposite in="gw2" in2="disp" operator="in" result="speck"/>`;
 }
 
-function renderCat(s, t, phase) {
+// Changing into another cat: both are drawn in the same pose and with the same, blended proportions. The new coat
+// has a soft, wavy edge that moves from the tail to the head; the old one is cut off where the new one is opaque.
+const blendShape = (from, to, p) => Object.fromEntries(['body', 'head', 'legW', 'tailW'].map((k) =>
+  [k, lerp(CHARACTERS[from].look[k] ?? 1, CHARACTERS[to].look[k] ?? 1, p)]));
+function morphEdge(b, t, p, flip) {
+  const dx = b.headX - b.hx, dy = b.headY - b.hy, l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l;
+  const along = (x, y) => (x - b.hx) * ux + (y - b.hy) * uy; // distance from the hip towards the head
+  const root = along(b.hx - b.hr * 0.85, b.hy - b.hr * 0.15), SOFT = 3, PAD = 14; // PAD: the waves and the soft edge
+  const end = Math.max(root + 70, l + 46, along(b.cx, b.cy) + b.cr + 5, ...['fn', 'ff', 'bn', 'bf'].map((k) => along(b[`${k}x`], b[`${k}y`]) + 22));
+  const at = lerp(root - 70 - PAD, end + PAD, p);
+  const side = (shift, far) => { // everything on one side of the edge
+    const pt = (a, v) => `${f(b.hx + ux * a - uy * v)} ${f(b.hy + uy * a + ux * v)}`;
+    let d = `M${pt(far, -300)}`;
+    for (let v = -300; v <= 300; v += 4) d += ` L${pt(at + shift + 3.5 * Math.sin(v * 0.17 + t * 2) + 2 * Math.sin(v * 0.41 - t * 3), v)}`;
+    return `<path transform="${flip}" d="${d} L${pt(far, 300)} Z" fill="#fff"`;
+  };
+  return `<defs><filter id="morphSoft" filterUnits="userSpaceOnUse" x="-300" y="-300" width="800" height="800"><feGaussianBlur stdDeviation="${SOFT}"/></filter>
+    <mask id="morphNew" maskUnits="userSpaceOnUse" x="-300" y="-300" width="800" height="800">${side(0, -600)} filter="url(#morphSoft)"/></mask>
+    <clipPath id="morphOld">${side(-SOFT * 2.5, 600)}/></clipPath></defs>`;
+}
+
+// morph: { from, to, p } while changing from one cat (p = 0) into another (p = 1)
+function renderCat(s, t, phase, morph) {
+  const shape = morph && blendShape(morph.from, morph.to, morph.p);
+  if (morph) setChar(morph.to, shape);
   const hole = holeParts(s);
   const g = s.gait;
-  const off = (o) => { const [x, y] = gaitOffset(phase, o); return [x * g, y * g]; };
   const bob = Math.sin(phase * Math.PI * 4) * 1.2 * g;
   const breath = Math.sin(t * 1.9) * 0.6 * s.breath;
   const b = { ...s, hy: s.hy + bob, cy: s.cy + bob - breath * 0.5, cr: (s.cr + breath * 0.4) * CH.body, hr: (s.hr + breath * 0.2) * CH.body,
     headY: s.headY + bob * 0.6 - breath * 0.4, headS: s.headS * CH.head };
   // keep a slimmer body resting on the same ground line
   b.hy += s.hr * (1 - CH.body) * 0.5; b.cy += s.cr * (1 - CH.body) * 0.3;
+  const d = s.dir;
+  const flip = `translate(100 0) scale(${f(d * 100) / 100} 1) translate(-100 0)`;
+  let cat;
+  if (morph) {
+    const coat = drawCoat(b, t, phase, flip);
+    setChar(morph.from, shape);
+    // the two drawings use the same ids
+    const old = drawCoat(b, t, phase, flip).replace(/ id="|url\(#/g, '$&old-');
+    setChar(morph.to, shape);
+    cat = `${morphEdge(b, t, morph.p, flip)}<g clip-path="url(#morphOld)">${old}</g><g mask="url(#morphNew)">${coat}</g>`;
+  } else cat = drawCoat(b, t, phase, flip);
+  return `<svg viewBox="0 0 200 170" xmlns="http://www.w3.org/2000/svg">
+    <ellipse cx="${f(100 + ((b.hx + b.cx) / 2 + s.shift - 100) * d)}" cy="160" rx="${f(Math.abs(b.cx - b.hx) / 2 + 30)}" ry="4" fill="rgba(0,0,0,.08)" opacity="${s.sink > 0.5 ? 0 : f(Math.max(0, 1 - Math.abs(s.lift) / 60))}"/>
+    ${hole.back}
+    <g${hole.clip}><g transform="translate(${f(s.shift * d)} ${f(s.lift)}) rotate(${f(s.spin * d)} ${f(100 + (PIVOT.x - 100) * d)} ${PIVOT.y})">${cat}</g></g>
+  </svg>`;
+}
+
+// The whole cat in the colours set by setChar. b: the pose with the cat's proportions applied
+function drawCoat(b, t, phase, flip) {
+  const off = (o) => { const [x, y] = gaitOffset(phase, o); return [x * b.gait, y * b.gait]; };
   const LW = CH.legW;
   const sole = (pawY) => b.beans * Math.min(1, Math.max(0, (150 - pawY) / 30)); // only a raised paw shows its sole
   // Neck: outlined tube behind the torso, then the same tube without outline on top,
@@ -577,10 +622,7 @@ function renderCat(s, t, phase) {
   const fnRoot = [b.cx + b.cr * 0.2, b.cy + b.cr * 0.5], ffRoot = [b.cx - b.cr * 0.1, b.cy + b.cr * 0.5];
   const bnRoot = [b.hx + b.hr * 0.15, b.hy + b.hr * 0.5], bfRoot = [b.hx - b.hr * 0.1, b.hy + b.hr * 0.5];
 
-  const d = s.dir;
-  const flip = `translate(100 0) scale(${f(d * 100) / 100} 1) translate(-100 0)`;
-  return `<svg viewBox="0 0 200 170" xmlns="http://www.w3.org/2000/svg">
-    <defs>
+  return `<defs>
       <filter id="wobble" x="-15%" y="-15%" width="130%" height="130%">
         <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4" result="n"/>
         <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G" result="disp"/>
@@ -590,9 +632,7 @@ function renderCat(s, t, phase) {
         <feMerge><feMergeNode in="disp"/><feMergeNode in="speck"/></feMerge>` : ''}
       </filter>
     </defs>
-    <ellipse cx="${f(100 + ((b.hx + b.cx) / 2 + s.shift - 100) * d)}" cy="160" rx="${f(Math.abs(b.cx - b.hx) / 2 + 30)}" ry="4" fill="rgba(0,0,0,.08)" opacity="${s.sink > 0.5 ? 0 : f(Math.max(0, 1 - Math.abs(s.lift) / 60))}"/>
-    ${hole.back}
-    <g${hole.clip}><g transform="translate(${f(s.shift * d)} ${f(s.lift)}) rotate(${f(s.spin * d)} ${f(100 + (PIVOT.x - 100) * d)} ${PIVOT.y})"><g filter="url(#wobble)"><g transform="${flip}">
+    <g filter="url(#wobble)"><g transform="${flip}">
       ${leg(bfRoot, pw(b.bfx, b.bfy, 0.5), -1, 13 * LW, C.hindleg, C.paw, 0, { u: 0.7, v: -0.2, shape: 2 })}
       ${leg(ffRoot, pw(b.ffx, b.ffy, 0.75), 1, 12 * LW, C.foreleg, C.paw, sole(b.ffy), { u: 0.75, v: 0.25, shape: 1 })}
       ${b.tailFront > 0.5 ? '' : tail(b, t)}
@@ -606,8 +646,7 @@ function renderCat(s, t, phase) {
       ${head(b)}
       ${head(b, 'face')}
       ${leg(fnRoot, pw(b.fnx, b.fny, 0.25), 1, 13 * LW, C.foreleg, C.paw, sole(b.fny), { u: 0.48, v: 0.28, shape: 0 })}
-    </g></g></g></g>
-  </svg>`;
+    </g></g>`;
 }
 
 window.Rig = { POSES, FACE, EXTRA, renderCat, STRIDE, setChar, setStatus, TIP, blotch, speckParts };

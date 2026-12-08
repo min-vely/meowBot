@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('meow', {
   onMrEvent: (cb) => ipcRenderer.on('mr-event', (_e, ev) => cb(ev)),
   onStatus: (cb) => ipcRenderer.on('status', (_e, s) => cb(s)),
   onSetChar: (cb) => ipcRenderer.on('set-char', (_e, c) => cb(c)),
+  onSetRandom: (cb) => ipcRenderer.on('set-random', () => cb()),
+  charChanged: (id) => ipcRenderer.send('char-changed', id),
   onSetBubble: (cb) => ipcRenderer.on('set-bubble', (_e, s) => cb(s)),
   onSetYarn: (cb) => ipcRenderer.on('set-yarn', (_e, c) => cb(c)),
   setYarnColor: (hex) => ipcRenderer.send('yarn-color', hex),

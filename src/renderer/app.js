@@ -2,7 +2,8 @@
 // goes through natural in-between motions, walking around the screen, and MR reactions.
 const { POSES, FACE, EXTRA, renderCat, STRIDE, setChar } = window.Rig;
 const qsChar = new URLSearchParams(location.search).get('char');
-if (qsChar) setChar(qsChar);
+let character = window.Characters.CHARACTERS[qsChar] ? qsChar : window.Characters.DEFAULT_CHARACTER;
+setChar(character);
 const catEl = document.getElementById('cat');
 const stage = document.getElementById('stage');
 const bubble = document.getElementById('bubble');
@@ -244,9 +245,11 @@ async function turn(c, dir) {
   turnTarget = null;
 }
 
+let idleRun = 0; // runId of the idle loop: any other run is a reaction, petting, being carried...
 async function idleLoop() {
   await run(async (c) => {
     c.idle = true;
+    idleRun = runId;
     // An interrupted reaction can leave a face/tail state behind (happy eyes, puffed tail...).
     if (posture !== 'sleep') await resetFace(c, 500);
     else await c.to({ puff: 0, earOut: 0, pupil: FACE.pupil }, 500);
@@ -393,6 +396,31 @@ function resumeIdleSoon() {
   resumeTimer = setTimeout(() => { if (id === runId) idleLoop(); }, rand(3000, 7000));
 }
 
+// ---------- changing into another cat ----------
+// With 랜덤 chosen in the menu, the cat turns into another one every now and then. It waits for a quiet moment;
+// once started, the change goes on over whatever the cat does, so a sleeping cat just sleeps on.
+const MORPH_MS = 3000;
+const nextChange = () => performance.now() + rand(8, 12) * 60 * 1000;
+let changeAt = Infinity; // Infinity: 랜덤 is off
+let morph = null; // { from, to, t0 }
+function morphFrame(now) {
+  if (morph && now - morph.t0 >= MORPH_MS) { morph = null; setChar(character); }
+  if (!morph && now >= changeAt && runId === idleRun && !held() && !drag && !leaving) {
+    const to = pick(Object.keys(window.Characters.CHARACTERS).filter((id) => id !== character));
+    morph = { from: character, to, t0: now };
+    character = to;
+    changeAt = nextChange();
+    api.charChanged && api.charChanged(to);
+  }
+  return morph && { from: morph.from, to: morph.to, p: easeIO(Math.max(0, now - morph.t0) / MORPH_MS) };
+}
+function chooseChar(id) { // picked by hand: at once, and no more random changes
+  changeAt = Infinity;
+  morph = null;
+  character = id;
+  setChar(id);
+}
+
 // ---------- overlays ----------
 function spawn(cls, text, x, y, extra = {}) {
   const el = document.createElement('div');
@@ -499,7 +527,7 @@ function frame(now) {
 
   // ~30fps is plenty for a desk pet
   if (now - lastDraw > 33) {
-    catEl.innerHTML = renderCat(view, t, phase);
+    catEl.innerHTML = renderCat(view, t, phase, morphFrame(now));
     bubbleFrame(now);
     lastDraw = now;
   }
@@ -825,10 +853,11 @@ setIgnore(true);
 if (api.onMrEvent) api.onMrEvent(onMrEvent);
 if (api.onClearBubbles) api.onClearBubbles(() => { pending.length = 0; renderBubble(); thinkEl.classList.remove('show'); });
 if (api.onGoodbye) api.onGoodbye(goodbye);
-if (api.getInfo) api.getInfo().then((i) => { setChar(i.character); setBubbleStyle(i.bubble); setYarn(i.yarnColor); });
+if (api.getInfo) api.getInfo().then((i) => { chooseChar(i.character); if (i.random) changeAt = nextChange(); setBubbleStyle(i.bubble); setYarn(i.yarnColor); });
 if (api.onSetYarn) api.onSetYarn(setYarn);
 if (api.onSetBubble) api.onSetBubble((s) => setBubbleStyle(s, true));
-if (api.onSetChar) api.onSetChar((c) => { setChar(c); bounce('hop'); });
+if (api.onSetChar) api.onSetChar((c) => { chooseChar(c); bounce('hop'); });
+if (api.onSetRandom) api.onSetRandom(() => { changeAt = 0; }); // the first change comes right away
 if (api.onForcePose) {
   api.onForcePose((p) => {
     run(async (c) => {
@@ -863,4 +892,4 @@ if (qs.get('pose')) {
   idleLoop();
 }
 requestAnimationFrame(frame);
-window.__meow = { idleLoop, held, over, sleepShare, S, run, goTo, turn, groom, walkAround, reactMerged, reactOpened, onMrEvent, goodbye, setBubbleStyle, setYarn, bub, get posture() { return posture; }, set posture(v) { posture = v; } };
+window.__meow = { changeNow: () => { changeAt = 0; }, chooseChar, get character() { return character; }, get morph() { return morph; }, get changeAt() { return changeAt; }, idleLoop, held, over, sleepShare, S, run, goTo, turn, groom, walkAround, reactMerged, reactOpened, onMrEvent, goodbye, setBubbleStyle, setYarn, bub, get posture() { return posture; }, set posture(v) { posture = v; } };

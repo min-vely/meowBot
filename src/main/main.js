@@ -21,7 +21,7 @@ const config = loadConfig();
 
 // ---------- persisted state (seen MR iids) ----------
 const statePath = () => path.join(app.getPath('userData'), 'mr-state.json');
-let state = { initialized: {}, opened: {}, merged: {}, heads: {}, winPos: null, character: DEFAULT_CHARACTER, bubble: 'fish', yarnColor: '#f48a9a' };
+let state = { initialized: {}, opened: {}, merged: {}, heads: {}, winPos: null, character: DEFAULT_CHARACTER, random: false, bubble: 'fish', yarnColor: '#f48a9a' };
 function loadState() {
   try { state = Object.assign(state, JSON.parse(fs.readFileSync(statePath(), 'utf8'))); } catch {}
   if (!CHARACTERS[state.character]) state.character = DEFAULT_CHARACTER; // the saved cat may have been removed
@@ -256,10 +256,14 @@ function buildMenu() {
     },
     {
       label: '캐릭터',
-      submenu: Object.entries(CHARACTERS).map(([id, { name }]) => ({
-        label: name, type: 'radio', checked: state.character === id,
-        click: () => { state.character = id; saveState(); send('set-char', id); refreshTrayMenu(); },
-      })),
+      submenu: [
+        // No separator below it: that would make two radio groups, and Electron always checks one item in each.
+        { label: '랜덤', type: 'radio', checked: state.random, click: () => { state.random = true; saveState(); send('set-random'); refreshTrayMenu(); } },
+        ...Object.entries(CHARACTERS).map(([id, { name }]) => ({
+          label: name, type: 'radio', checked: !state.random && state.character === id,
+          click: () => { state.character = id; state.random = false; saveState(); send('set-char', id); refreshTrayMenu(); },
+        })),
+      ],
     },
     {
       label: 'MR 말풍선',
@@ -343,6 +347,12 @@ ipcMain.on('drag-end', () => {
   state.winPos = { x, y, h: WIN_H };
   saveState();
 });
+// 랜덤: the renderer picks the moment and the cat; remember it for the next start.
+ipcMain.on('char-changed', (_e, id) => {
+  if (!state.random || !Object.hasOwn(CHARACTERS, id)) return;
+  state.character = id;
+  saveState();
+});
 ipcMain.on('goodbye-done', () => app.quit());
 ipcMain.on('open-url', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
 ipcMain.on('context-menu', () => buildMenu().popup({ window: win }));
@@ -359,7 +369,7 @@ ipcMain.handle('get-cursor', () => {
   const c = screen.getCursorScreenPoint(), b = win.getBounds();
   return { x: c.x - b.x, y: c.y - b.y };
 });
-ipcMain.handle('get-info', () => ({ character: state.character || DEFAULT_CHARACTER, bubble: state.bubble, yarnColor: state.yarnColor, hasToken: !!config.token, projects: config.projects.map((p) => p.key) }));
+ipcMain.handle('get-info', () => ({ character: state.character || DEFAULT_CHARACTER, random: state.random, bubble: state.bubble, yarnColor: state.yarnColor, hasToken: !!config.token, projects: config.projects.map((p) => p.key) }));
 
 // ---------- app lifecycle ----------
 if (!app.requestSingleInstanceLock()) {
