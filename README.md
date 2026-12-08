@@ -59,11 +59,25 @@ scripts/run-windows.sh       WSL에서 Windows로 복사하고 실행
 scripts/autostart.sh         Windows 로그인 시 자동 실행 켜기/끄기
 src/main/main.js             Electron 메인 프로세스: 창, 트레이/메뉴, GitLab 조회, 드래그와 걷기 이동
 src/main/preload.js          메인과 화면 사이 IPC 연결
-src/renderer/rig.js          고양이 그리기: 포즈 파라미터를 SVG로 바꿔요. 캐릭터별 색과 비율(CHARS)이 여기 있어요.
+src/characters.js            캐릭터 목록: 메뉴 이름, 색, 무늬, 비율, 고양이 모양 말풍선 색
+src/renderer/rig.js          고양이 그리기: 포즈 파라미터를 SVG로 바꿔요.
 src/renderer/bubbles.js      MR 말풍선 그리기: 생선, 참치캔, 택배 상자, 털실
 src/renderer/yarn.*          털실 색깔 설정창
 src/renderer/app.js          고양이 행동: 포즈 보간, 자세 전이 그래프, 걷기, MR 반응, 말풍선
 src/renderer/style.css       말풍선과 효과(Zzz, 하트, 색종이) 스타일
+```
+
+## 캐릭터 추가
+
+`src/characters.js`의 `CHARACTERS`에 항목을 하나 추가하면 돼요. 우클릭 메뉴, 고양이, 커서를 올리면 뜨는
+고양이 모양 말풍선이 모두 이 항목을 보고 만들어져요. 말풍선 색은 고양이 색을 따라가고, 다르게 하고 싶으면 `tip`에 적어요(올블랙의 흰 글자처럼).
+
+```js
+allgray: {
+  name: '올그레이',
+  colors: { ...WHITE, fur: '#9aa0a6', muzzle: '#b4b9be' },
+  look: SLENDER,
+},
 ```
 
 ## MR 감지 방식

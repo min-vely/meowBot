@@ -15,8 +15,9 @@ mkdir -p "$DEST"
 rsync -a --delete --exclude node_modules --exclude .git "$SRC/" "$DEST/"
 cd "$DEST"   # a /mnt/c cwd so cmd.exe doesn't complain about UNC paths
 
-# Stop a running instance (only our meow electron, not other electron apps).
-powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"name='electron.exe'\" | Where-Object { \$_.CommandLine -like '*\\meow*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force }" >/dev/null 2>&1 || true
+# Stop a running instance (only our meow electron, not other electron apps) and wait until it is really gone:
+# while it still holds the single-instance lock, a new one would quit right away.
+powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"name='electron.exe'\" | Where-Object { \$_.CommandLine -like '*\\meow*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force; Wait-Process -Id \$_.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }" >/dev/null 2>&1 || true
 
 if [ ! -f node_modules/electron/dist/electron.exe ]; then
   echo "Installing Electron on the Windows side (first run only)..."
@@ -28,4 +29,7 @@ TOKEN="${MEOW_GITLAB_TOKEN:-$(glab config get token --host "$HOST" 2>/dev/null |
 
 MEOW_DEBUG="${MEOW_DEBUG:-}" MEOW_GITLAB_TOKEN="$TOKEN" WSLENV="MEOW_GITLAB_TOKEN:MEOW_DEBUG${WSLENV:+:$WSLENV}" \
   powershell.exe -NoProfile -Command "Start-Process -FilePath '$WIN_LOCAL\\meow\\node_modules\\electron\\dist\\electron.exe' -ArgumentList '.' -WorkingDirectory '$WIN_LOCAL\\meow'" </dev/null >/dev/null 2>&1
+sleep 2
+ALIVE="$(powershell.exe -NoProfile -Command "@(Get-CimInstance Win32_Process -Filter \"name='electron.exe'\" | Where-Object { \$_.CommandLine -like '*\\meow*' }).Count" </dev/null | tr -d '\r')"
+if [ "${ALIVE:-0}" = 0 ]; then echo "error: meow did not stay running, try again" >&2; exit 1; fi
 echo "meow is running 🐱  (right-click the cat for the menu)"

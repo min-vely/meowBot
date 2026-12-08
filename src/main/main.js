@@ -2,6 +2,7 @@
 const { app, BrowserWindow, ipcMain, screen, shell, Menu, Tray, nativeImage, net, Notification } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { CHARACTERS, DEFAULT_CHARACTER } = require('../characters');
 
 const ROOT = path.join(__dirname, '..', '..');
 const WIN_W = 300;
@@ -20,9 +21,10 @@ const config = loadConfig();
 
 // ---------- persisted state (seen MR iids) ----------
 const statePath = () => path.join(app.getPath('userData'), 'mr-state.json');
-let state = { initialized: {}, opened: {}, merged: {}, heads: {}, winPos: null, character: 'cheese', bubble: 'fish', yarnColor: '#f48a9a' };
+let state = { initialized: {}, opened: {}, merged: {}, heads: {}, winPos: null, character: DEFAULT_CHARACTER, bubble: 'fish', yarnColor: '#f48a9a' };
 function loadState() {
   try { state = Object.assign(state, JSON.parse(fs.readFileSync(statePath(), 'utf8'))); } catch {}
+  if (!CHARACTERS[state.character]) state.character = DEFAULT_CHARACTER; // the saved cat may have been removed
 }
 function saveState() {
   try { fs.writeFileSync(statePath(), JSON.stringify(state)); } catch (e) { console.error('saveState', e); }
@@ -254,7 +256,7 @@ function buildMenu() {
     },
     {
       label: '캐릭터',
-      submenu: [['cheese', '노랑이'], ['haku', '하쿠 (고등어)']].map(([id, name]) => ({
+      submenu: Object.entries(CHARACTERS).map(([id, { name }]) => ({
         label: name, type: 'radio', checked: state.character === id,
         click: () => { state.character = id; saveState(); send('set-char', id); refreshTrayMenu(); },
       })),
@@ -357,7 +359,7 @@ ipcMain.handle('get-cursor', () => {
   const c = screen.getCursorScreenPoint(), b = win.getBounds();
   return { x: c.x - b.x, y: c.y - b.y };
 });
-ipcMain.handle('get-info', () => ({ character: state.character || 'cheese', bubble: state.bubble, yarnColor: state.yarnColor, hasToken: !!config.token, projects: config.projects.map((p) => p.key) }));
+ipcMain.handle('get-info', () => ({ character: state.character || DEFAULT_CHARACTER, bubble: state.bubble, yarnColor: state.yarnColor, hasToken: !!config.token, projects: config.projects.map((p) => p.key) }));
 
 // ---------- app lifecycle ----------
 if (!app.requestSingleInstanceLock()) {

@@ -1,0 +1,111 @@
+// Every cat the widget can be. This is the only file to touch when adding one: the menu, the cat itself and
+// its cat-shaped tooltip are all made from the entry here. Used by main (menu) and the renderer (drawing).
+//
+// name    label in the right-click menu
+// colors  fur: main coat            stripe: tabby stripes (null = a cat without stripes)
+//         tip: end of the tail (null = same as the fur)
+//         belly, blaze: chest + belly, lower face    (null = no patch, the fur goes all the way)
+//         foreleg, hindleg, paw: legs, all four paws (null = same as the fur)
+//         spot: irregular blotches (leave out = none; needs look.markings)   spot2: second colour, for 'calico'
+//         eyeLine: closed eyes on a black head: pure black gets no crayon grain (leave out = ink)
+//         point: ears, mask and tail, when darker than the fur
+//         tail: when it differs from the fur
+//         ear: the ears around the pink (leave out = same as the head)
+//         hair, hairLine: strokes of hair on the tail and on the body, for look.fluffy
+//         eyeWhite: the white of the eyes (leave out = white)
+//         ink: outlines             the rest are small face parts
+// tip     optional changes to the tooltip, which otherwise follows the colours above:
+//         base, patch, stripe, spot, earIn, ink, text, and tailTip (colour of the tail from its last stripe on)
+// look    proportions and drawing style (see rig.js). Shapes and motion are shared by all cats.
+//         body, legW, tailW: how thick the body, legs and tail are
+//         fluffy: long hair (plume of a tail, ruff, cheek tufts)
+//         fullStripes: stripes on the belly and legs too
+//         blazeTop, blazeUp: height of the tip and the sides of the ㅅ on the face. With an eyeLine the sides have to
+//         stay well below the closed eyes
+//         mask: `blaze` is a mask over the middle of the face instead of a ㅅ
+//         blazeTall: a ㅅ that reaches the crown and parts the two colours
+//         markings: where the `spot` blotches go, 'scattered', 'calico', 'tortie' or 'cow' (MARKINGS in rig.js)
+//         darkGrain: 0..1, how much of the white crayon grain stays on dark fur (leave out = all of it)
+//         lineGrain: the same for the outlines, with darkGrain. On a dark cat the specks there look like a dotted line
+(() => {
+const SLENDER = { // visible neck, round white eyes with dot pupils, thick crayon lines
+  body: 0.86, head: 0.66, neck: true, legW: 0.8, eyes: 'ring', blazeTop: -3, blush: 0, haunchLine: false,
+  ol: 4.2, ear: 1.15, eyeX: 13, eyeR: 8.6, headW: 1.08, whiskerW: 0.72, pupilK: 1.3, muzzleY: 2.6, pads: 'outlined', stripeW: 3.4, crayon: true,
+};
+const SLIM = { ...SLENDER, body: 0.76, legW: 0.7, tailW: 0.85 };
+const CHEESE = { ink: '#1f1d1c', fur: '#ecb94e', stripe: '#c9842a', tip: '#c9842a', belly: '#ffffff', blaze: '#ffffff', foreleg: '#ffffff', paw: '#ffffff',
+  earIn: '#f2876f', blush: '#f8b2bb', nose: '#2a2421', muzzle: '#efbe52', mouthIn: '#c75a6a', tongue: '#ef7f8e' };
+const WHITE = { ...CHEESE, fur: '#ffffff', stripe: null, tip: null, belly: null, blaze: null, foreleg: null, paw: null,
+  earIn: '#f9b4c0', nose: '#f9b4c0', muzzle: '#ffffff' }; // nose: same pink as the paw pads
+const BLACK = '#2b2827'; // a touch lighter than the outlines
+const SEAL = '#5a4a3f'; // dark brown without red
+const SOFT_BLACK = '#3a3634'; // for a black head: light enough for the closed eyes to show
+const MACKEREL = { ...CHEESE, fur: '#796757', stripe: '#1f1d1c', tip: '#1f1d1c', earIn: WHITE.earIn, muzzle: '#917e6d' };
+
+const CHARACTERS = {
+  cheese: { name: '하프치즈', colors: CHEESE, look: SLENDER },
+  allcheese: {
+    name: '올치즈',
+    colors: { ...CHEESE, belly: null, blaze: null, foreleg: null, paw: null, muzzle: '#f6d68a' },
+    look: { ...SLENDER, fullStripes: true },
+  },
+  allwhite: { name: '올화이트', colors: WHITE, look: SLENDER },
+  spotcheese: { name: '얼룩치즈', colors: { ...WHITE, spot: CHEESE.fur }, look: { ...SLENDER, markings: 'scattered' } },
+  calico: {
+    name: '삼색',
+    colors: { ...WHITE, spot: CHEESE.fur, spot2: BLACK, blaze: '#ffffff' },
+    look: { ...SLENDER, markings: 'calico', blazeTall: true, darkGrain: 0.2 },
+  },
+  tortie: {
+    name: '카오스',
+    colors: { ...WHITE, fur: SOFT_BLACK, spot: CHEESE.fur, spot2: SOFT_BLACK, muzzle: '#4d4845', nose: '#000000', eyeLine: '#000000' },
+    look: { ...SLENDER, markings: 'tortie', darkGrain: 0.1, lineGrain: 0.4 },
+    tip: { text: '#ffffff' },
+  },
+  cow: { name: '젖소', colors: { ...WHITE, spot: BLACK, nose: CHEESE.nose }, look: { ...SLENDER, markings: 'cow', darkGrain: 0.2 } },
+  tuxedo: { // half cheese in black
+    name: '턱시도',
+    colors: { ...CHEESE, fur: SOFT_BLACK, stripe: null, tip: null, earIn: WHITE.earIn, muzzle: '#ffffff', eyeLine: '#000000' },
+    look: { ...SLENDER, blazeUp: -7, darkGrain: 0.2 },
+  },
+  allblack: {
+    name: '올블랙',
+    colors: { ...WHITE, fur: SOFT_BLACK, muzzle: '#4d4845', nose: '#000000', eyeLine: '#000000' },
+    look: { ...SLENDER, darkGrain: 0.06, lineGrain: 0.2 },
+    tip: { text: '#ffffff' },
+  },
+  russianblue: { // slimmer than the others
+    name: '러시안블루',
+    colors: { ...WHITE, fur: '#5d6672', muzzle: '#7b8490', nose: '#262b33', eyeWhite: '#c9e6a6' },
+    look: { ...SLIM, darkGrain: 0.08, lineGrain: 0.2 },
+    tip: { text: '#ffffff' },
+  },
+  ragdoll: { // long-haired, cream with darker ears, mask and tail, sapphire eyes
+    name: '랙돌',
+    colors: { ...WHITE, fur: '#f1e5d6', point: '#8f786b', ear: '#4a3e34', blaze: '#ffffff', foreleg: '#ffffff', hindleg: '#ffffff', paw: '#ffffff',
+      hair: '#6f5a4f', hairLine: '#cbb8a5', earIn: '#efb3b5', nose: '#e58f9e', eyeWhite: '#0078ff' },
+    look: { ...SLENDER, fluffy: true, body: 0.92, head: 0.7, legW: 0.88, blazeTop: -17, darkGrain: 0.3 },
+    tip: { patch: '#8f786b', stripe: 'none' },
+  },
+  siamese: { // Russian Blue's build, cream with dark mask, ears, legs and tail
+    name: '샴',
+    colors: { ...WHITE, fur: '#f1e5d6', blaze: SEAL, ear: SEAL, foreleg: SEAL, hindleg: SEAL, paw: SEAL, tail: SEAL,
+      earIn: '#e3a9a8', muzzle: '#78665a', nose: '#000000', eyeLine: '#000000', eyeWhite: '#8fbbe0' },
+    look: { ...SLIM, mask: true, darkGrain: 0.25 },
+  },
+  halfmackerel: { // half cheese in greyish brown with black stripes
+    name: '하프고등어', colors: MACKEREL, tip: { tailTip: MACKEREL.tip },
+    look: { ...SLENDER, blazeTop: -14, blazeUp: 8, darkGrain: 0.06, lineGrain: 0.2 },
+  },
+  allmackerel: {
+    name: '올고등어', tip: { tailTip: MACKEREL.tip, text: '#ffffff' },
+    colors: { ...MACKEREL, belly: null, blaze: null, foreleg: null, paw: null, muzzle: '#a08d7b', eyeLine: '#000000' },
+    look: { ...SLENDER, fullStripes: true, darkGrain: 0.06, lineGrain: 0.2 },
+  },
+};
+const DEFAULT_CHARACTER = 'cheese';
+
+const api = { CHARACTERS, DEFAULT_CHARACTER };
+if (typeof module !== 'undefined' && module.exports) module.exports = api;
+else window.Characters = api;
+})();

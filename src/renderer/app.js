@@ -1,4 +1,4 @@
-// Haku's brain: smooth tweens between rig poses, a posture graph so every change
+// The cat's brain: smooth tweens between rig poses, a posture graph so every change
 // goes through natural in-between motions, walking around the screen, and MR reactions.
 const { POSES, FACE, EXTRA, renderCat, STRIDE, setChar } = window.Rig;
 const qsChar = new URLSearchParams(location.search).get('char');
@@ -729,6 +729,7 @@ function setTip(target, x, y) {
     const flip = x < innerWidth / 2;
     tipEl.classList.toggle('flip', flip);
     const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+    tipEl.style.color = window.Rig.TIP.text;
     tipEl.querySelector('svg').innerHTML = tipShape(w, h);
     const left = flip ? x - TAIL_X : x - w + TAIL_X;
     tipEl.style.left = `${Math.max(3, Math.min(innerWidth - w - 3, left))}px`;
@@ -740,37 +741,78 @@ function setTip(target, x, y) {
 // Cat-shaped speech bubble: ears at the top left, the body holds the text, the tail hangs at the bottom right.
 // Same crayon look as the cat itself (wobbly line + grain, see the filter in rig.js).
 const TAIL_X = 32; // tail tip, from the right edge
+// The outline for a long-haired cat: locks of hair sticking out on both sides and a fat, tufted tail.
+function fluffyTip(T, B, R) {
+  const top = T + 9, bottom = B - 5, n = Math.max(2, Math.round((bottom - top) / 17)), s = (bottom - top) / n;
+  let right = '', left = '';
+  for (let i = 0; i < n; i++) {
+    const y = top + i * s, z = bottom - (i + 1) * s; // right side runs down, left side back up
+    right += ` Q${R - 3} ${y + s * 0.45} ${R + 1} ${y + s * 0.88} Q${R - 5} ${y + s * 0.82} ${R - 8} ${y + s}`;
+    left += ` Q7 ${z + s * 0.82} 1 ${z + s * 0.88} Q5 ${z + s * 0.45} 10 ${z}`;
+  }
+  return `M10 ${top} C8 ${T + 2} 7 8 9 4 Q11 0 14 4 L20 ${T - 2} Q28 ${T - 4} 37 ${T - 2} L43 4 Q45.5 0 48 4 L54 ${T}
+    H${R - 26} C${R - 14} ${T} ${R - 8} ${T + 3} ${R - 8} ${top}${right}
+    C${R - 3} ${B + 2} ${R - 3} ${B + 8} ${R - 8} ${B + 10} Q${R - 7} ${B + 17} ${R - 14} ${B + 18} Q${R - 17} ${B + 25} ${R - 24} ${B + 22} Q${R - 31} ${B + 28} ${R - 36} ${B + 21}
+    Q${R - 44} ${B + 20} ${R - 42} ${B + 12} Q${R - 47} ${B + 6} ${R - 41} ${B}
+    H24 C16 ${B} 11 ${B - 1} 10 ${bottom}${left} Z`;
+}
 function tipShape(w, h) {
   const T = 17, B = h - TAIL_H, L = 2, R = w - 2, m = (T + B) / 2; // body top/bottom/left/right/middle
-  const d = `M${L} ${m} C${L} ${T + 6} 6 ${T - 4} 9 4 Q11 0 14 4 L20 ${T - 2} Q28 ${T - 4} 37 ${T - 2} L43 4 Q45.5 0 48 4 L54 ${T}
+  const { fluffy, hair, hairLine, tailTip } = window.Rig.TIP;
+  const d = fluffy ? fluffyTip(T, B, R) : `M${L} ${m} C${L} ${T + 6} 6 ${T - 4} 9 4 Q11 0 14 4 L20 ${T - 2} Q28 ${T - 4} 37 ${T - 2} L43 4 Q45.5 0 48 4 L54 ${T}
     H${R - 26} C${R - 7} ${T} ${R} ${T + 9} ${R} ${m}
     C${R} ${B - 2} ${R - 5} ${B + 5} ${R - 14} ${B + 12} C${R - 20} ${B + 17} ${R - 22} ${B + 20} ${R - 26} ${B + 23}
     Q${R - 31} ${B + 25} ${R - 30} ${B + 19} C${R - 28} ${B + 12} ${R - 21} ${B + 9} ${R - 23} ${B}
     H26 C9 ${B} ${L} ${B - 9} ${L} ${m} Z`;
   const line = (p, col, sw) => `<path d="${p}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round"/>`;
+  const { base, patch, stripe, spot, spot2, ear, tail, markings, earIn, ink, solid, lineW, crayon } = window.Rig.TIP; // colours of the current cat
+  const blot = ([x, y, rx, ry, shape, second]) => window.Rig.blotch(shape, rx, ry, (dx, dy) => [x + dx, y + dy], (second && spot2) || spot);
   return `<defs>
       <clipPath id="tipClip"><path d="${d}"/></clipPath>
       <filter id="tipCrayon" x="-5%" y="-10%" width="110%" height="120%">
         <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4" result="n"/>
         <feDisplacementMap in="SourceGraphic" in2="n" scale="3.5" xChannelSelector="R" yChannelSelector="G" result="disp"/>
-        <feTurbulence type="fractalNoise" baseFrequency="1.3" numOctaves="1" seed="9" result="g"/>
+        ${crayon ? `<feTurbulence type="fractalNoise" baseFrequency="1.3" numOctaves="1" seed="9" result="g"/>
         <feColorMatrix in="g" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 5 -3.3" result="gw"/>
-        <feComposite in="gw" in2="disp" operator="in" result="speck"/>
-        <feMerge><feMergeNode in="disp"/><feMergeNode in="speck"/></feMerge>
+        ${window.Rig.speckParts()}
+        <feMerge><feMergeNode in="disp"/><feMergeNode in="speck"/></feMerge>` : ''}
       </filter>
     </defs>
     <g filter="url(#tipCrayon)">
-    <path d="${d}" fill="#fff"/>
+    <path d="${d}" fill="${base}"/>
     <g clip-path="url(#tipClip)">
-      <path d="M0 0 H68 C66 ${T + 9} 50 ${T + 5} 38 ${T + 9} C26 ${T + 12} 18 ${T + 13} 12 ${T + 22} C8 ${T + 28} 4 ${T + 25} 0 ${T + 27} Z" fill="#ecb94e"/>
-      <path d="M${R - 62} 0 H${w} V${h} H${R - 40} V${B - 1} C${R - 30} ${B - 6} ${R - 16} ${B - 4} ${R - 13} ${B - 14} C${R - 10} ${m} ${R - 14} ${T + 13} ${R - 26} ${T + 9} C${R - 40} ${T + 5} ${R - 54} ${T + 9} ${R - 62} 0 Z" fill="#ecb94e"/>
-      <path d="M9 ${T - 1} L11.5 8 L17 ${T - 1} Z M40 ${T - 1} L45.5 8 L50 ${T - 1} Z" fill="#f2876f"/>
-      ${line(`M24 ${T - 2} L24.5 ${T + 5} M29 ${T - 3} V${T + 6} M34 ${T - 2} L33.5 ${T + 5}`, '#c9842a', 2.2)}
-      ${line(`M${R - 42} ${T} Q${R - 41} ${T + 3} ${R - 43} ${T + 4} M${R - 30} ${T} Q${R - 28} ${T + 4} ${R - 31} ${T + 6} M${R - 18} ${T + 1} Q${R - 17} ${T + 6} ${R - 21} ${T + 9}`, '#c9842a', 2.6)}
-      ${line(`M${R} ${m - 5} Q${R - 5} ${m - 5} ${R - 9} ${m - 3} M${R} ${m + 6} Q${R - 5} ${m + 5} ${R - 9} ${m + 5}`, '#c9842a', 2.6)}
-      ${line(`M${R - 7} ${B + 7} L${R - 14} ${B + 1} M${R - 16} ${B + 15} L${R - 23} ${B + 8}`, '#c9842a', 2.6)}
+      <path d="${parseInt(patch.slice(1, 3), 16) < 80 // a dark head patch is smaller, to stay clear of the text
+    ? `M0 0 H62 C58 ${T + 5} 46 ${T + 3} 36 ${T + 5} C26 ${T + 6} 16 ${T + 8} 11 ${T + 17} C8 ${T + 23} 4 ${T + 20} 0 ${T + 22} Z`
+    : `M0 0 H68 C66 ${T + 9} 50 ${T + 5} 38 ${T + 9} C26 ${T + 12} 18 ${T + 13} 12 ${T + 22} C8 ${T + 28} 4 ${T + 25} 0 ${T + 27} Z`}" fill="${patch}"/>
+      <path d="M${R - 62} 0 H${w} V${h} H${R - 40} V${B - 1} C${R - 30} ${B - 6} ${R - 16} ${B - 4} ${R - 13} ${B - 14} C${R - 10} ${m} ${R - 14} ${T + 13} ${R - 26} ${T + 9} C${R - 40} ${T + 5} ${R - 54} ${T + 9} ${R - 62} 0 Z" fill="${patch}"/>
+      ${!spot ? '' : markings === 'cow'
+    ? `<path d="M${R - 74} 0 H${w} V${m + 8} C${R - 7} ${m + 11} ${R - 13} ${m} ${R - 16} ${T + 14} C${R - 19} ${T + 5} ${R - 34} ${T + 9} ${R - 48} ${T + 7} C${R - 60} ${T + 6} ${R - 66} ${T + 4} ${R - 74} 0 Z
+        M34 0 C34 ${T + 3} 40 ${T + 7} 48 ${T + 7} C58 ${T + 7} 64 ${T + 4} 66 0 Z
+        M${R - 5} ${B + 14} L${R - 25} ${B} L${R - 33} ${B + 10} L${R - 13} ${B + 24} Z" fill="${spot}"/>` +
+      [[w * 0.3, B + 1, 13, 8, 5], [w * 0.6, B, 22, 8, 4]].map(blot).join('')
+    : markings === 'tortie'
+    ? `<path d="M34 0 V${T - 2} Q45 ${T - 2} 56 ${T + 1} V0 Z" fill="${spot}"/>` +
+      [[R - 58, T + 1, 34, 8, 0], [R - 3, m + 2, 15, 17, 1], [w * 0.5, B, 30, 7, 2], [3, m - 2, 10, 14, 1], [26, B + 1, 16, 8, 0], [R - 21, B + 14, 8, 6, 0]].map(blot).join('')
+    : markings === 'calico'
+    ? `<path d="M0 0 H32 V${T - 4} C31 ${T + 1} 28 ${T + 4} 22 ${T + 6} C16 ${T + 8} 13 ${T + 11} 10 ${T + 17} C7 ${T + 22} 4 ${T + 19} 0 ${T + 21} Z" fill="${spot}"/>
+        <path d="M33 0 V${T - 4} C34 ${T + 1} 37 ${T + 4} 43 ${T + 6} C52 ${T + 8} 64 ${T + 6} 67 0 Z" fill="${spot2}"/>` +
+      [[R - 56, T + 1, 44, 9, 0], [R - 3, T + 17, 16, 25, 1, 1], [34, B, 32, 8, 2], [4, m + 12, 11, 20, 1], [R - 21, B + 12, 12, 9, 0, 1]].map(blot).join('')
+    : [[w * 0.42, T + 1, 21, 9, 0], [R - 5, m - 4, 15, 14, 1], [w * 0.3, B, 17, 8, 2], [5, m + 6, 8, 10, 1], [R - 22, B + 13, 8, 6, 0]].map(blot).join('')}
+      ${tailTip ? `<path d="M${R - 12} ${B + 19} L${R - 28} ${B + 3} L${R - 46} ${B + 12} L${R - 28} ${B + 34} Z" fill="${tailTip}"/>` : '' /* from the last stripe on */}
+      ${fluffy ? `<path d="M${R - 52} ${h + 6} V${B + 1} H${w} V${h + 6} Z" fill="${patch}"/>` +
+    line(`M${R - 16} ${B + 4} l-3 5 M${R - 27} ${B + 7} l-3 5 M${R - 21} ${B + 13} l-3 4 M${R - 35} ${B + 9} l-1 5`, hair, 1.7) +
+    line(`M15 ${m + 4} l-3 5 M19 ${B - 8} l-3 5`, hairLine, 1.7) : ''}
+      ${tail ? `<path d="M${R - 40} ${h} V${B + 3} H${R - 24} C${R - 18} ${B} ${R - 10} ${B + 1} ${w} ${B - 6} V${h} Z" fill="${tail}"/>` : ''}
+      ${ear ? `<path d="M0 0 H24 V${T - 3} Q12 ${T + 1} 0 ${T + 5} Z M34 0 H56 V${T + 1} Q45 ${T + 1} 34 ${T - 3} Z" fill="${ear}"/>` : ''}
+      <path d="M9 ${T - 1} L11.5 8 L17 ${T - 1} Z ${markings === 'cow' ? '' : `M40 ${T - 1} L45.5 8 L50 ${T - 1} Z`}" fill="${earIn}"/>
+      ${line(`M24 ${T - 2} L24.5 ${T + 5} M29 ${T - 3} V${T + 6} M34 ${T - 2} L33.5 ${T + 5}`, stripe, 2.2)}
+      ${line(`M${R - 42} ${T} Q${R - 41} ${T + 3} ${R - 43} ${T + 4} M${R - 30} ${T} Q${R - 28} ${T + 4} ${R - 31} ${T + 6} M${R - 18} ${T + 1} Q${R - 17} ${T + 6} ${R - 21} ${T + 9}`, stripe, 2.6)}
+      ${line(`M${R} ${m - 5} Q${R - 5} ${m - 5} ${R - 9} ${m - 3} M${R} ${m + 6} Q${R - 5} ${m + 5} ${R - 9} ${m + 5}`, stripe, 2.6)}
+      ${line(`M${R - 7} ${B + 7} L${R - 14} ${B + 1} M${R - 16} ${B + 15} L${R - 23} ${B + 8}`, stripe, 2.6)}
+      ${solid ? line(`M${L} ${m - 3} Q7 ${m - 3} 11 ${m - 1} M${L} ${m + 7} Q7 ${m + 6} 11 ${m + 6} M34 ${B} Q33 ${B - 4} 35 ${B - 6} M46 ${B} Q45 ${B - 5} 47 ${B - 8} M58 ${B} Q57 ${B - 4} 59 ${B - 6}
+        M${R - 74} ${B} Q${R - 75} ${B - 4} ${R - 73} ${B - 6} M${R - 62} ${B} Q${R - 63} ${B - 5} ${R - 61} ${B - 8}`, stripe, 2.6) : ''}
     </g>
-    <path d="${d}" fill="none" stroke="#1f1d1c" stroke-width="4" stroke-linejoin="round"/>
+    <path d="${d}" fill="none" stroke="${ink}" stroke-width="${lineW}" stroke-linejoin="round"/>
     </g>`;
 }
 // Clicking or opening the menu dismisses it until the cursor comes back.
