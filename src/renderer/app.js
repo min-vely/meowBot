@@ -40,9 +40,17 @@ function ctx(id, speed = 1) {
     to: async (target, ms, ease) => { await anim(target, ms * speed, ease); guard(); },
     pose: async (name, ms, extra = {}, ease) => { await anim({ ...POSES[name], ...extra }, ms * speed, ease); guard(); },
     wait: async (ms) => { await sleep(ms * speed); guard(); },
+    // wait until the cursor is off the cat and its bubble
+    still: async () => { while (held()) await sleep(50); guard(); },
     guard,
   };
 }
+
+// While the cursor is on the cat or the MR bubble the cat keeps still, so messages can be read and clicked:
+// it finishes the motion it is in, starts nothing new, and a walk pauses. MR reactions still play.
+const over = { any: false, bubble: false, left: -Infinity };
+const HOLD_MS = 200; // the cursor may cross the gap between the cat and the bubble
+const held = () => over.any || performance.now() - over.left < HOLD_MS;
 let turnTarget = null; // direction a turn in progress is heading to
 let leaving = false; // saying goodbye before quitting: nothing may interrupt it any more
 
@@ -112,6 +120,7 @@ async function goTo(c, target) {
   }
   const p = path(posture, target);
   for (let i = 1; i < p.length; i++) {
+    if (c.idle) await c.still();
     posture = 'moving'; // until this edge finishes, we're between postures
     await EDGES[p[i - 1]][p[i]](c);
     posture = p[i];
@@ -178,7 +187,7 @@ async function hold(c, ms) {
   const end = performance.now() + ms;
   while (performance.now() < end) {
     await c.wait(rand(1800, 4000));
-    if (posture === 'sleep') continue;
+    if (posture === 'sleep' || held()) continue;
     const r = Math.random();
     if (r < 0.3) { await c.to({ headRot: rand(-10, 10) }, 900); }
     else if (r < 0.5) { await c.to({ headRot: 0 }, 800); }
@@ -192,13 +201,13 @@ async function groom(c) {
   const lift = { fnx: S.headX + 4, fny: S.headY + 22 };
   await Promise.all([c.to({ ...lift, headRot: 14, eye: 0 }, 700), c.to({ headY: POSES.sit.headY + 4 }, 700)]);
   S.tongue = 1;
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 5 && !held(); i++) {
     await c.to({ fny: lift.fny - 3, headRot: 18 }, 280);
     await c.to({ fny: lift.fny + 1, headRot: 12 }, 280);
   }
   S.tongue = 0;
   // wipe the face with the licked paw
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 3 && !held(); i++) {
     await c.to({ fnx: S.headX + 10, fny: S.headY - 2, headRot: -6 }, 380);
     await c.to({ fnx: lift.fnx, fny: lift.fny, headRot: 10 }, 380);
   }
@@ -211,6 +220,7 @@ async function walkAround(c) {
   await goTo(c, 'stand');
   const legs = Math.floor(rand(1, 4));
   for (let i = 0; i < legs; i++) {
+    await c.still();
     const g = api.getGeom ? await api.getGeom() : { x: 500, minX: 0, maxX: 1000 };
     c.guard();
     let target = rand(g.minX, g.maxX);
@@ -224,7 +234,7 @@ async function walkAround(c) {
     await c.to({ gait: 0 }, 400);
     api.dragEnd && api.dragEnd();
     await c.wait(rand(1500, 4000));
-    if (Math.random() < 0.35) { await c.to({ headRot: rand(-12, 12) }, 700); await c.wait(1200); await c.to({ headRot: 0 }, 600); }
+    if (Math.random() < 0.35 && !held()) { await c.to({ headRot: rand(-12, 12) }, 700); await c.wait(1200); await c.to({ headRot: 0 }, 600); }
   }
 }
 async function turn(c, dir) {
@@ -236,10 +246,12 @@ async function turn(c, dir) {
 
 async function idleLoop() {
   await run(async (c) => {
+    c.idle = true;
     // An interrupted reaction can leave a face/tail state behind (happy eyes, puffed tail...).
     if (posture !== 'sleep') await resetFace(c, 500);
     else await c.to({ puff: 0, earOut: 0, pupil: FACE.pupil }, 500);
     for (;;) {
+      await c.still();
       // Napping weight follows how much the cat actually slept recently (target ~70%).
       const share = sleepShare();
       const napW = share < 0.65 ? 24 : share < 0.72 ? 12 : share < 0.78 ? 4 : 0.5;
@@ -460,6 +472,8 @@ function frame(now) {
   if (walk) {
     if (walk.id !== runId) { walk = null; }
     else {
+      // slow to a stop while the cursor is on the cat, then walk on
+      S.gait = Math.max(0, Math.min(1, S.gait + (held() ? -dt : dt) / 0.3));
       const speed = (STRIDE / (0.6 * GAIT_PERIOD)) * PX_PER_UNIT * S.gait;
       const step = Math.min(walk.remaining, speed * dt);
       walk.remaining -= step;
@@ -535,7 +549,8 @@ function bubbleFrame(now) {
   if (starting) listEl.style.width = `${window.Bubbles.draw(bub.style, { t: 0, a: 1, x: 0, h: 20 }).list.w}px`;
   const target = listEl.offsetHeight;
   if (starting) { bub.h = target; bub.y = bubbleBottom(); }
-  bub.y += (bubbleBottom() - bub.y) * (1 - Math.exp(-(now - bub.at) / 160));
+  // under the cursor it stays put, even if the cat is still finishing a motion
+  if (!over.bubble) bub.y += (bubbleBottom() - bub.y) * (1 - Math.exp(-(now - bub.at) / 160));
   bubble.style.bottom = `${bub.y.toFixed(1)}px`;
   bub.h += (target - bub.h) * (1 - Math.exp(-(now - bub.at) / 90)); // grow / shrink smoothly with the list
   if (Math.abs(target - bub.h) < 0.3) bub.h = target;
@@ -666,23 +681,38 @@ function setIgnore(v) {
 function hover(x, y) {
   if (drag) { setTip(null); return setIgnore(false); }
   const el = document.elementFromPoint(x, y); // null outside the window
-  setIgnore(!(el && el.closest('.hit')));
+  const hit = el && el.closest('.hit');
+  setIgnore(!hit);
+  setOver(!!hit, !!(el && el.closest('#bubble')));
   let target = leaving || !el ? null : el.closest('[data-tip]');
   if (target === catEl && bubble.classList.contains('show')) target = null; // the MR bubble has that spot
   setTip(target, x, y);
 }
+// No mouse event arrives after the cursor leaves the window, so while it is on something
+// we keep asking main where it really is.
+let overPoll = null;
+function setOver(any, onBubble) {
+  if (over.any && !any) over.left = performance.now();
+  over.any = any;
+  over.bubble = onBubble;
+  if (!any) { clearInterval(overPoll); overPoll = null; }
+  else if (!overPoll && api.getCursor) {
+    overPoll = setInterval(async () => {
+      const p = await api.getCursor();
+      if (overPoll) hover(p.x, p.y);
+    }, 80);
+  }
+}
 window.addEventListener('mousemove', (e) => hover(e.clientX, e.clientY));
 
 // Own tooltip instead of the native `title`: once the window turns click-through, the OS never hears
-// that the cursor left and keeps a native tooltip on screen. While something is hovered we also ask
-// main where the cursor really is, since no mouse event arrives after it leaves the window.
+// that the cursor left and keeps a native tooltip on screen.
 const tipEl = document.getElementById('tip');
-let tipFor = null, tipTimer = null, tipPoll = null;
+let tipFor = null, tipTimer = null;
 function setTip(target, x, y) {
   if (target === tipFor) return;
   tipFor = target;
   clearTimeout(tipTimer);
-  clearInterval(tipPoll);
   tipEl.classList.remove('show');
   if (!target) return;
   tipTimer = setTimeout(() => {
@@ -706,12 +736,6 @@ function setTip(target, x, y) {
     tipEl.style.top = `${top >= -24 || target === catEl ? Math.max(0, top) : y + 18}px`;
     tipEl.classList.add('show');
   }, 500);
-  if (api.getCursor) {
-    tipPoll = setInterval(async () => {
-      const p = await api.getCursor();
-      if (tipFor === target) hover(p.x, p.y);
-    }, 150);
-  }
 }
 // Cat-shaped speech bubble: ears at the top left, the body holds the text, the tail hangs at the bottom right.
 // Same crayon look as the cat itself (wobbly line + grain, see the filter in rig.js).
@@ -797,4 +821,4 @@ if (qs.get('pose')) {
   idleLoop();
 }
 requestAnimationFrame(frame);
-window.__meow = { sleepShare, S, run, goTo, turn, groom, walkAround, reactMerged, reactOpened, onMrEvent, goodbye, setBubbleStyle, setYarn, bub, get posture() { return posture; }, set posture(v) { posture = v; } };
+window.__meow = { idleLoop, held, over, sleepShare, S, run, goTo, turn, groom, walkAround, reactMerged, reactOpened, onMrEvent, goodbye, setBubbleStyle, setYarn, bub, get posture() { return posture; }, set posture(v) { posture = v; } };
