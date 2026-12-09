@@ -15,7 +15,7 @@
 //         tail: when it differs from the fur
 //         ear: the ears around the pink (leave out = same as the head)
 //         hair, hairLine: strokes of hair on the tail and on the body, for look.fluffy and look.ticked
-//         eyeWhite: the white of the eyes (leave out = white)
+//         eyeWhite: the white of the eyes (leave out = white)   eyeWhite2: the far eye's, for odd eyes (leave out = the same)
 //         ink: outlines             the rest are small face parts
 // tip     optional changes to the tooltip, which otherwise follows the colours above:
 //         base, patch, stripe, spot, earIn, ink, text, and tailTip (colour of the tail from its last stripe on)
@@ -30,6 +30,7 @@
 //         ear: how high the ears are   earX: how far out their tips are (leave out = 24, nearly upright)   smallEar: narrow ones (with a lower `ear`)
 //         faceY: moves eyes and muzzle down the face   muzzleY: only the muzzle
 //         fluffy: long hair (plume of a tail, ruff, cheek tufts)
+//         longHair: with fluffy, even longer hair, also hanging from the body. 1 = a Persian's, less: shorter
 //         fullStripes: stripes on the belly and legs too
 //         blazeTop, blazeUp: height of the tip and the sides of the ㅅ on the face. With an eyeLine the sides have to
 //         stay well below the closed eyes
@@ -108,13 +109,6 @@ const CHARACTERS = { // in the order of the menu
     look: { ...SLIM, darkGrain: 0.08, lineGrain: 0.2 },
     tip: { text: '#ffffff' },
   },
-  ragdoll: { // long-haired, cream with darker ears, mask and tail, sapphire eyes
-    name: '랙돌', breed: true,
-    colors: { ...WHITE, fur: '#f1e5d6', point: '#8f786b', ear: '#4a3e34', blaze: '#ffffff', foreleg: '#ffffff', hindleg: '#ffffff', paw: '#ffffff',
-      hair: '#6f5a4f', hairLine: '#cbb8a5', earIn: '#efb3b5', nose: '#e58f9e', eyeWhite: '#0078ff' },
-    look: { ...SLENDER, fluffy: true, body: 0.92, head: 0.7, legW: 0.88, blazeTop: -17, darkGrain: 0.3 },
-    tip: { patch: '#8f786b', stripe: 'none' },
-  },
   siamese: { // Russian Blue's build, cream with dark mask, ears, legs and tail
     name: '샴', breed: true,
     colors: { ...WHITE, fur: '#f1e5d6', blaze: SEAL, ear: SEAL, foreleg: SEAL, hindleg: SEAL, paw: SEAL, tail: SEAL,
@@ -162,6 +156,29 @@ const CHARACTERS = { // in the order of the menu
       nose: '#e08c8a', eyeWhite: '#a9d3c8' },
     look: { ...MUNCHKIN, blazeTop: -4, blazeUp: -4, darkGrain: 0.35, lineGrain: 0.4 },
     tip: { tailTip: '#6b5238' },
+  },
+  ragdoll: { // long-haired, cream with darker ears, mask and tail, sapphire eyes
+    name: '랙돌', breed: true,
+    colors: { ...WHITE, fur: '#f1e5d6', point: '#8f786b', ear: '#4a3e34', blaze: '#ffffff', foreleg: '#ffffff', hindleg: '#ffffff', paw: '#ffffff',
+      hair: '#6f5a4f', hairLine: '#cbb8a5', earIn: '#efb3b5', nose: '#e58f9e', eyeWhite: '#0078ff' },
+    look: { ...SLENDER, fluffy: true, body: 0.92, head: 0.7, legW: 0.88, blazeTop: -17, darkGrain: 0.3 },
+    tip: { patch: '#8f786b', stripe: 'none' },
+  },
+  persian: { // a ragdoll in white with even longer hair, a flatter face and smaller ears
+    name: '페르시안', breed: true,
+    colors: { ...WHITE, blaze: '#ffffff', hair: '#c9c1ba', hairLine: '#c9c1ba' },
+    look: { ...SLENDER, fluffy: true, longHair: 1, body: 0.92, head: 0.72, headH: 1.06, legW: 0.95, ear: 0.98, muzzleY: 0.6, faceY: 2 },
+  },
+  chinchilla: { // a Persian with a little shorter hair, silver grey that gets lighter towards the white chest and belly, olive green eyes
+    name: '페르시안 친칠라', breed: true,
+    colors: { ...WHITE, fur: '#e1e2e5', shade: '#cacbd0', belly: '#ffffff', blaze: '#ffffff', foreleg: '#ffffff', paw: '#ffffff', hair: '#b4b5bb', hairLine: '#bdbec4',
+      nose: '#c98a80', eyeWhite: '#c9d494' },
+    look: { ...SLENDER, fluffy: true, longHair: 0.6, body: 0.92, head: 0.72, headH: 1.06, legW: 0.95, ear: 0.98, muzzleY: 0.6, faceY: 2, blazeTop: -7, blazeUp: 1 },
+  },
+  turkishangora: { // white, odd eyes (light blue and light green), slender, hair a little shorter than a chinchilla's
+    name: '터키쉬 앙고라', breed: true,
+    colors: { ...WHITE, blaze: '#ffffff', hair: '#c9c1ba', hairLine: '#c9c1ba', eyeWhite: '#a9d8f2', eyeWhite2: '#c4e3a0' },
+    look: { ...SLENDER, fluffy: true, longHair: 0.3, head: 0.7 },
   },
 };
 const DEFAULT_CHARACTER = 'cheese';

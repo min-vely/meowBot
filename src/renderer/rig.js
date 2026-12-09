@@ -16,8 +16,8 @@ function setChar(name, shape) {
   OL = CH.ol;
   // 'none' paints nothing in SVG, so a missing patch or stripe just leaves the fur showing
   Object.assign(C, c, { stripe: c.stripe || 'none', shade: c.shade || null, faceStripe: c.faceStripe || c.stripe || 'none', spot: c.spot || null, spot2: c.spot2 || null, tip: c.tip || 'none', belly: c.belly || 'none', blaze: c.blaze || 'none',
-    eyeLine: c.eyeLine || null, eyeWhite: c.eyeWhite || '#fff', hair: c.hair || c.ink, hairLine: c.hairLine || c.ink, point: c.point || c.fur, ear: c.ear || null, tail: c.tail || c.fur, hindleg: c.hindleg || c.fur, foreleg: c.foreleg || c.fur, paw: c.paw || c.fur });
-  Object.assign(TIP, { base: c.belly || c.fur, patch: c.belly ? c.fur : 'none', stripe: C.stripe, faceStripe: C.faceStripe, spot: C.spot, spot2: C.spot2, ear: C.ear, tail: c.tail || null, fluffy: !!CH.fluffy, fold: !!CH.fold, smallEar: !!CH.smallEar, tailTip: null, hair: C.hair, hairLine: C.hairLine, markings: CH.markings, earIn: c.earIn, ink: c.ink, text: '#2a2421',
+    eyeLine: c.eyeLine || null, eyeWhite: c.eyeWhite || '#fff', eyeWhite2: c.eyeWhite2 || c.eyeWhite || '#fff', hair: c.hair || c.ink, hairLine: c.hairLine || c.ink, point: c.point || c.fur, ear: c.ear || null, tail: c.tail || c.fur, hindleg: c.hindleg || c.fur, foreleg: c.foreleg || c.fur, paw: c.paw || c.fur });
+  Object.assign(TIP, { base: c.belly || c.fur, patch: c.belly ? c.fur : 'none', stripe: C.stripe, faceStripe: C.faceStripe, spot: C.spot, spot2: C.spot2, ear: C.ear, tail: c.tail || null, fluffy: !!CH.fluffy, longHair: CH.longHair || 0, fold: !!CH.fold, smallEar: !!CH.smallEar, tailTip: null, hair: C.hair, hairLine: C.hairLine, markings: CH.markings, earIn: c.earIn, ink: c.ink, text: '#2a2421',
     solid: !c.belly, lineW: Math.min(4, OL), crayon: !!CH.crayon }, ch.tip);
 }
 setChar(DEFAULT_CHARACTER);
@@ -194,20 +194,20 @@ function leg(root, paw, bend, w, col, pawCol, beans = 0, spot = null) {
 // Long-haired tail: slim at the root, a full plume further out, with soft tufts along the edge.
 const PLUME = [0.8, 1, 1.25, 1.45, 1.6, 1.7, 1.7, 1.6, 1.35];
 function plume(pts, puff) {
-  const N = pts.length - 1, left = [], right = [], SUB = 6;
+  const N = pts.length - 1, left = [], right = [], SUB = 6, k1 = 1 + 0.28 * (CH.longHair || 0), k2 = 1 + 0.9 * (CH.longHair || 0); // fuller, longer locks
   for (let i = 0; i <= N * SUB; i++) {
     const u = i / SUB, k = Math.min(N - 1, Math.floor(u)), q = u - k;
     // normal averaged over the neighbouring segments, so bends stay round
     const a = pts[Math.max(0, k - (q < 0.5 ? 1 : 0))], b = pts[Math.min(N, k + (q < 0.5 ? 1 : 2))];
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l;
     const x = lerp(pts[k][0], pts[k + 1][0], q), y = lerp(pts[k][1], pts[k + 1][1], q);
-    const tuft = Math.abs(Math.sin(u * 1.75)) * (1.5 + 3.5 * puff) * Math.min(1, u / 2); // soft locks of hair
-    const w = (5.6 + 4 * puff) * lerp(PLUME[k], PLUME[k + 1], q) + tuft;
+    const tuft = Math.abs(Math.sin(u * 1.75)) * (1.5 + 3.5 * puff) * k2 * Math.min(1, u / 2); // soft locks of hair
+    const w = (5.6 + 4 * puff) * lerp(1, k1, Math.min(1, u / 3)) * lerp(PLUME[k], PLUME[k + 1], q) + tuft;
     left.push([x + nx * w, y + ny * w]);
     right.push([x - nx * w, y - ny * w]);
   }
   const [ex, ey] = pts[N], [px, py] = pts[N - 1], l = Math.hypot(ex - px, ey - py) || 1;
-  const fx = (ex - px) / l, fy = (ey - py) / l, w = (5.6 + 4 * puff) * PLUME[N] + 0.8, cap = [];
+  const fx = (ex - px) / l, fy = (ey - py) / l, w = (5.6 + 4 * puff) * k1 * PLUME[N] + 0.8, cap = [];
   for (let i = 1; i < 16; i++) { // round end with three locks
     const a = (Math.PI * i) / 16, q = w * (1 + 0.16 * Math.abs(Math.sin(a * 3)));
     cap.push([ex - fy * Math.cos(a) * q + fx * Math.sin(a) * q * 1.1, ey + fx * Math.cos(a) * q + fy * Math.sin(a) * q * 1.1]);
@@ -218,7 +218,7 @@ function plume(pts, puff) {
     const x = lerp(ax, bx, u - k) - ((by - ay) / m) * o, y = lerp(ay, by, u - k) + ((bx - ax) / m) * o;
     return `M${f(x)} ${f(y)} l${f(((bx - ax) / m) * 5)} ${f(((by - ay) / m) * 5)}`;
   }).join(' ');
-  return `<polygon points="${poly}" fill="${C.ink}" stroke="${C.ink}" stroke-width="${f(OL * 2)}" stroke-linejoin="round"/><polygon points="${poly}" fill="${C.point}"/>
+  return `<polygon points="${poly}" fill="${C.ink}" stroke="${C.ink}" stroke-width="${f(OL * 2)}" stroke-linejoin="round"/><polygon points="${poly}" fill="${C.point}"/>${CH.longHair ? `<path d="M${pts.slice(2).map((p) => p.map(f).join(' ')).join(' L')}" fill="none" stroke="${C.point}" stroke-width="20" stroke-linejoin="round" stroke-linecap="round"/>` : '' /* no gap inside a tight bend */}
     <path d="${hair}" fill="none" stroke="${C.hair}" stroke-width="1.8" stroke-linecap="round"/>`;
 }
 
@@ -334,7 +334,7 @@ function bib(s) {
 // Long-haired chest: locks below the chin. Drawn twice: the outline behind the body, so it only shows
 // where the locks stick out, and the fur on top.
 function ruff(s, behind) {
-  const cx = s.headX - 1, cy = s.headY + 8, R = 25, n = 5, from = 5, w = 170 / n;
+  const cx = s.headX - 1, cy = s.headY + 8, R = 25 + 6 * (CH.longHair || 0), n = CH.longHair ? 6 : 5, from = 5, w = 170 / n;
   const at = (deg, rad) => [cx + Math.cos((deg * Math.PI) / 180) * rad, Math.min(156, cy + Math.sin((deg * Math.PI) / 180) * rad)].map(f).join(' ');
   let d = `M${at(from, R * 0.75)}`;
   for (let i = 0; i < n; i++) {
@@ -354,6 +354,42 @@ function flankHair(s) {
   }).join(' ')}" fill="none" stroke="${C.hairLine}" stroke-width="2" stroke-linecap="round"/>`;
 }
 
+// Very long hair: locks all round the body, short on the back and long at the belly, lying towards the tail.
+function coatLocks(s) {
+  const dx = s.cx - s.hx, dy = s.cy - s.hy, base = Math.atan2(dy, dx), d = Math.hypot(dx, dy), r = (s.hr + s.cr) / 2;
+  const arc = (Math.PI / 2) * r, total = 2 * d + 4 * arc, n = 17, step = total / n;
+  // a point `out` outside the body, u along its edge: chest, belly, rump, back
+  const at = (u, out) => {
+    u = ((u % total) + total) % total;
+    let c, a;
+    if (u < 2 * arc) { c = 1; a = -Math.PI / 2 + u / r; }
+    else if (u < 2 * arc + d) { c = 1 - (u - 2 * arc) / d; a = Math.PI / 2; }
+    else if (u < 4 * arc + d) { c = 0; a = Math.PI / 2 + (u - 2 * arc - d) / r; }
+    else { c = (u - 4 * arc - d) / d; a = -Math.PI / 2; }
+    const rad = lerp(s.hr, s.cr, c) + out;
+    return [s.hx + dx * c + Math.cos(base + a) * rad, Math.min(155, s.hy + dy * c + Math.sin(base + a) * rad), Math.sin(base + a)];
+  };
+  const pt = (u, out) => at(u, out).slice(0, 2).map(f).join(' ');
+  let p = `M${pt(0, -1)}`;
+  for (let i = 0; i < n; i++) {
+    const u = i * step, low = at(u + step / 2, 0)[2], long = (low > 0 ? 3.5 + 5 * low : 3.5 + 1.5 * low) * (i % 2 ? 1 : 0.8) * (0.4 + 0.6 * CH.longHair);
+    // on the back (walked towards the head) the tips point the other way
+    p += u > 4 * arc + d - step ? ` Q${pt(u + step * 0.1, long * 0.7)} ${pt(u + step * 0.15, long)} Q${pt(u + step * 0.6, long * 0.7)} ${pt(u + step, -1)}`
+      : ` Q${pt(u + step * 0.4, long * 0.7)} ${pt(u + step * 0.85, long)} Q${pt(u + step * 0.9, long * 0.3)} ${pt(u + step, -1)}`;
+  }
+  return `<path d="${p} Z"/>`;
+}
+
+// Very long hair: locks of the body's fur (the belly's, where it has one) hanging over the top of a leg, `len` down from its root.
+function legHair([rx, ry], [px, py], w, len) {
+  const d = Math.hypot(px - rx, py - ry) || 1, ux = (px - rx) / d, uy = (py - ry) / d, h = w / 2 + OL + 1.2;
+  const at = (a, v) => `${f(rx + ux * a - uy * v)} ${f(ry + uy * a + ux * v)}`; // a: down the leg, v: across it
+  const e = w / 2 + OL * 0.5; // the edge of the hair ends on the outlines of the leg: two soft locks
+  const edge = `${at(len, e)} Q${at(len + 2.5, e * 0.8)} ${at(len + 2.5, e * 0.35)} Q${at(len, e * 0.15)} ${at(len - 1, 0)} Q${at(len + 2.5, -e * 0.2)} ${at(len + 3.5, -e * 0.6)} Q${at(len + 1, -e * 0.8)} ${at(len, -e)}`;
+  return `<path d="M${at(-h - 1, h * 0.7)} L${at(0, h)} L${at(len, h)} L${edge} L${at(len, -h)} L${at(0, -h)} L${at(-h - 1, -h * 0.7)} Z" fill="${C.belly === 'none' ? C.fur : C.belly}"/>
+    <path d="M${edge}" fill="none" stroke="${C.ink}" stroke-width="${f(OL * 0.8)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+
 function torso(s) {
   const dx = s.cx - s.hx, dy = s.cy - s.hy;
   const d = Math.hypot(dx, dy) || 1;
@@ -365,7 +401,7 @@ function torso(s) {
   const a1 = tp(s.hx, s.hy, s.hr, base + phi), a2 = tp(s.cx, s.cy, s.cr, base + phi);
   const b1 = tp(s.hx, s.hy, s.hr, base - phi), b2 = tp(s.cx, s.cy, s.cr, base - phi);
   const shape = `<circle cx="${f(s.hx)}" cy="${f(s.hy)}" r="${f(s.hr)}"/><circle cx="${f(s.cx)}" cy="${f(s.cy)}" r="${f(s.cr)}"/>` +
-    `<polygon points="${[a1, a2, b2, b1].map((p) => `${f(p[0])},${f(p[1])}`).join(' ')}"/>`;
+    `<polygon points="${[a1, a2, b2, b1].map((p) => `${f(p[0])},${f(p[1])}`).join(' ')}"/>` + (CH.longHair ? coatLocks(s) : '');
 
   // mackerel stripes: thin, slightly irregular curves spread along the back
   let stripes = '';
@@ -434,6 +470,7 @@ const cheek = (dy) => blotch(1, 10.5, 7.5, (x, y) => [15 + x, 18.5 + y - dy], C.
 
 // tufts at the cheeks of a long-haired cat
 const CHEEKS = 'M-33 3 Q-35 12 -39 18 Q-34 18.5 -31 17.5 Q-31 21 -33 25 Q-25 25 -18 22 Z M33 3 Q35 12 39 18 Q34 18.5 31 17.5 Q31 21 33 25 Q25 25 18 22 Z';
+const LONG_CHEEKS = 'M-32 -4 Q-36 4 -43 10 Q-38 11.5 -35 11 Q-37 17 -42 22 Q-36 23 -32 21.5 Q-32 26 -35 31 Q-25 31 -16 25 Z M32 -4 Q36 4 43 10 Q38 11.5 35 11 Q37 17 42 22 Q36 23 32 21.5 Q32 26 35 31 Q25 31 16 25 Z';
 
 // right ear of a Scottish Fold
 const FOLD = 'M12 -26.5 C16 -31.5 22 -32.5 26.5 -28 C30 -24.5 32 -20 31.5 -14.5 Q25 -17.5 17 -15.5 Q15.5 -21.5 12 -26.5 Z';
@@ -480,7 +517,7 @@ function head(s, part = 'fur') {
           <clipPath id="belowLid${i}"><path d="${half ? below : `M${f(L)} ${f(cy - RY - 4)} H${f(Rr)} V${f(cy + RY + 4)} H${f(L)} Z`}"/></clipPath>
         </defs>
         <g clip-path="url(#eyeClip${i})">
-          <rect x="${f(x - R)}" y="${f(cy - RY)}" width="${f(2 * R)}" height="${f(2 * RY)}" fill="${C.eyeWhite}"/>
+          <rect x="${f(x - R)}" y="${f(cy - RY)}" width="${f(2 * R)}" height="${f(2 * RY)}" fill="${i ? C.eyeWhite2 : C.eyeWhite}"/>
           <circle cx="${f(x + 0.6 + look * open)}" cy="${f(py)}" r="${f(prV)}" fill="${C.ink}"/>
           ${open > 0.6 ? `<circle cx="${f(x + 1.8 + look)}" cy="${f(py - 1.6)}" r="1" fill="#fff"/>` : ''}
           ${half ? `<path d="${above}" fill="${CH.mask ? C.blaze : (patchFace && !i) || CH.blazeHalf ? C.spot : C.point}"/>` : ''}${half && (CH.blazeUp || CH.blazeHalf) ? `<clipPath id="aboveLid${i}"><path d="${above}"/></clipPath>
@@ -546,7 +583,7 @@ function head(s, part = 'fur') {
   }
   return `<g transform="${tfFur}">
     <g transform="${tL}">${inkEar(earL)}</g><g transform="${tR}">${inkEar(earR)}</g>
-    ${CH.fluffy ? `<path d="${CHEEKS}" fill="${C.ink}" stroke="${C.ink}" stroke-width="${OL * 2}" stroke-linejoin="round"/>` : ''}<ellipse cx="0" cy="0" rx="34" ry="28.5" fill="${C.ink}" stroke="${C.ink}" stroke-width="${OL * 2}"/>${CH.fluffy ? `<path d="${CHEEKS}" fill="${C.blaze}"/>` : ''}
+    ${CH.fluffy ? `<path d="${CH.longHair ? LONG_CHEEKS : CHEEKS}" fill="${C.ink}" stroke="${C.ink}" stroke-width="${OL * 2}" stroke-linejoin="round"/>` : ''}<ellipse cx="0" cy="0" rx="34" ry="28.5" fill="${C.ink}" stroke="${C.ink}" stroke-width="${OL * 2}"/>${CH.fluffy ? `<path d="${CH.longHair ? LONG_CHEEKS : CHEEKS}" fill="${C.blaze}"/>` : ''}
     <g transform="${tL}"><path d="${earL}" fill="${C.ear || top}"/><path d="M-26 -10 L${f(-inX)} ${f(ear + 7)} L${-base - 3} -23 Z" fill="${C.earIn}"/></g>
     <g transform="${tR}"><path d="${earR}" fill="${colR || (mk.split ? C.spot2 : mk.patchFace ? C.spot : C.ear || top)}"/>${colR ? '' : `<path d="M26 -10 L${f(inX)} ${f(ear + 7)} L${base + 3} -23 Z" fill="${C.earIn}"/>`}</g>
     <defs><clipPath id="headClip"><ellipse cx="0" cy="0" rx="34" ry="28.5"/></clipPath></defs>
@@ -702,6 +739,20 @@ function drawCoat(b, t, phase, flip) {
   const fnRoot = [b.cx + b.cr * 0.2, b.cy + b.cr * 0.5], ffRoot = [b.cx - b.cr * 0.1, b.cy + b.cr * 0.5];
   const bnRoot = [b.hx + b.hr * 0.15, b.hy + b.hr * 0.5], bfRoot = [b.hx - b.hr * 0.1, b.hy + b.hr * 0.5];
 
+  // locks over the near front leg; they fade where the head is so low that they would cover the chin
+  const overLeg = CH.longHair ? Math.max(0, Math.min(1, (Math.hypot(b.headX - fnRoot[0], b.headY - fnRoot[1]) - 40.5) / 1.5)) : 0;
+  // the long hair at the belly would hide the hind paws, so they are drawn again over it, with only a few locks on top
+  const hindPaw = (px, py, o, w) => {
+    const [x, y] = pw(px, py, o);
+    const rx = w * LW / 2 + 2.2, ry = w * LW / 2 - 0.6, cx = x + 1.5, top = y - 3.2 - ry;
+    // how much of the paw is under the body: none of it when the leg is stretched out
+    const under = Math.max(0, Math.min(1, (b.hy + b.hr + 4 - top) / 5)) * Math.max(0, Math.min(1, (x - b.hx + b.hr * 0.8) / 6));
+    const q = (dx, dy) => `${f(cx + dx * rx)} ${f(top + dy * under)}`;
+    const edge = `${q(-0.85, 2)} Q${q(-0.6, 4.5)} ${q(-0.35, 5)} Q${q(-0.05, 3.5)} ${q(0.05, 2)} Q${q(0.3, 4)} ${q(0.55, 4.5)} Q${q(0.75, 3.5)} ${q(0.85, 2)}`;
+    return `<ellipse cx="${f(cx)}" cy="${f(y - 3.2)}" rx="${f(rx)}" ry="${f(ry)}" fill="${C.paw}" stroke="${C.ink}" stroke-width="${OL}"/>` +
+      (under < 0.05 ? '' : `<path d="M${edge} L${q(0.85, -3)} L${q(-0.85, -3)} Z" fill="${C.fur}"/><path d="M${edge}" fill="none" stroke="${C.ink}" stroke-width="${f(OL * 0.7)}" stroke-linecap="round" stroke-linejoin="round"/>`);
+  };
+
   return `<defs>
       <filter id="wobble" x="-15%" y="-15%" width="130%" height="130%">
         <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4" result="n"/>
@@ -718,7 +769,7 @@ function drawCoat(b, t, phase, flip) {
       ${b.tailFront > 0.5 ? '' : tail(b, t)}
       ${leg(bnRoot, pw(b.bnx, b.bny, 0), -1, 14 * LW, C.hindleg, C.paw, 0, { u: 0.6, v: 0.2, shape: 0 })}
       ${neckBack}${CH.fluffy ? ruff(b, true) : ''}
-      ${torso(b)}
+      ${torso(b)}${CH.longHair ? hindPaw(b.bfx, b.bfy, 0.5, 13) + hindPaw(b.bnx, b.bny, 0, 14) : ''}
       ${haunch(b)}
       ${b.tailFront > 0.5 ? tail(b, t) : ''}
       ${ribbon(b)}
@@ -726,6 +777,7 @@ function drawCoat(b, t, phase, flip) {
       ${head(b)}
       ${head(b, 'face')}
       ${leg(fnRoot, pw(b.fnx, b.fny, 0.25), 1, 13 * LW, C.foreleg, C.paw, sole(b.fny), { u: 0.48, v: 0.28, shape: 0 })}
+      ${overLeg > 0 ? `<g opacity="${f(overLeg * 10) / 10}">${legHair(fnRoot, pw(b.fnx, b.fny, 0.25), 13 * LW, Math.min(7, Math.hypot(b.fnx - fnRoot[0], b.fny - fnRoot[1]) * 0.25))}</g>` : ''}
     </g></g>`;
 }
 

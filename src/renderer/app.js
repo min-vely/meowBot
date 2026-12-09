@@ -777,25 +777,35 @@ function setTip(target, x, y) {
 // Same crayon look as the cat itself (wobbly line + grain, see the filter in rig.js).
 const TAIL_X = 32; // tail tip, from the right edge
 // The outline for a long-haired cat: locks of hair sticking out on both sides and a fat, tufted tail.
-function fluffyTip(T, B, R) {
+// long: how much further the locks of an even longer-haired one go in between
+function fluffyTip(T, B, R, long) {
   const top = T + 9, bottom = B - 5, n = Math.max(2, Math.round((bottom - top) / 17)), s = (bottom - top) / n;
   let right = '', left = '';
   for (let i = 0; i < n; i++) {
     const y = top + i * s, z = bottom - (i + 1) * s; // right side runs down, left side back up
-    right += ` Q${R - 3} ${y + s * 0.45} ${R + 1} ${y + s * 0.88} Q${R - 5} ${y + s * 0.82} ${R - 8} ${y + s}`;
-    left += ` Q7 ${z + s * 0.82} 1 ${z + s * 0.88} Q5 ${z + s * 0.45} 10 ${z}`;
+    right += ` Q${R - 3} ${y + s * 0.45} ${R + 1} ${y + s * 0.88} Q${R - 5 - long} ${y + s * 0.82} ${R - 8} ${y + s}`;
+    left += ` Q5 ${z + s * 0.82} 1 ${z + s * 0.88} Q3 ${z + s * 0.45} 7 ${z}`;
   }
-  return `M10 ${top} C8 ${T + 2} 7 8 9 4 Q11 0 14 4 L20 ${T - 2} Q28 ${T - 4} 37 ${T - 2} L43 4 Q45.5 0 48 4 L54 ${T}
+  let belly = 'H24';
+  if (long) { // locks hang from the belly too
+    const from = R - 41, k = Math.max(2, Math.round((from - 24) / 24)), q = (from - 24) / k;
+    belly = '';
+    for (let i = 0; i < k; i++) { // uneven, like the cat's own
+      const x = from - i * q, y = B + long + (i % 2 ? -1 : 1);
+      belly += ` Q${x - q * 0.35} ${B + 1} ${x - q * 0.7} ${y} Q${x - q * 0.72} ${B + 1} ${x - q} ${B}`;
+    }
+  }
+  return `M7 ${top} C5 ${T + 3} 6 ${T - 3} 9 4 Q11 0 14 4 L20 ${T - 2} Q28 ${T - 4} 37 ${T - 2} L43 4 Q45.5 0 48 4 L54 ${T}
     H${R - 26} C${R - 14} ${T} ${R - 8} ${T + 3} ${R - 8} ${top}${right}
     C${R - 3} ${B + 2} ${R - 3} ${B + 8} ${R - 8} ${B + 10} Q${R - 7} ${B + 17} ${R - 14} ${B + 18} Q${R - 17} ${B + 25} ${R - 24} ${B + 22} Q${R - 31} ${B + 28} ${R - 36} ${B + 21}
     Q${R - 44} ${B + 20} ${R - 42} ${B + 12} Q${R - 47} ${B + 6} ${R - 41} ${B}
-    H24 C16 ${B} 11 ${B - 1} 10 ${bottom}${left} Z`;
+    ${belly} C15 ${B} 8 ${B - 1} 7 ${bottom}${left} Z`;
 }
 function tipShape(w, h) {
   const T = 17, B = h - TAIL_H, L = 2, R = w - 2, m = (T + B) / 2; // body top/bottom/left/right/middle
-  const { fluffy, fold, smallEar, hair, hairLine, tailTip } = window.Rig.TIP;
+  const { fluffy, longHair, fold, smallEar, hair, hairLine, tailTip } = window.Rig.TIP;
   const e = smallEar ? 4 : 0; // how much lower the tips of the ears are
-  const d = fluffy ? fluffyTip(T, B, R) : `M${L} ${m} ${fold ? `C${L} ${T + 8} 3 ${T - 1} 7 ${T - 5} Q14 ${T - 11} 21 ${T - 2} Q29 ${T - 4} 37 ${T - 2} Q44 ${T - 11} 51 ${T - 5} Q54 ${T - 3} 55 ${T}`
+  const d = fluffy ? fluffyTip(T, B, R, longHair * 4) : `M${L} ${m} ${fold ? `C${L} ${T + 8} 3 ${T - 1} 7 ${T - 5} Q14 ${T - 11} 21 ${T - 2} Q29 ${T - 4} 37 ${T - 2} Q44 ${T - 11} 51 ${T - 5} Q54 ${T - 3} 55 ${T}`
     : `C${L} ${T + 6} 6 ${T - 4} 9 ${4 + e} Q11 ${e} 14 ${4 + e} L20 ${T - 2} Q28 ${T - 4} 37 ${T - 2} L43 ${4 + e} Q45.5 ${e} 48 ${4 + e} L54 ${T}`}
     H${R - 26} C${R - 7} ${T} ${R} ${T + 9} ${R} ${m}
     C${R} ${B - 2} ${R - 5} ${B + 5} ${R - 14} ${B + 12} C${R - 20} ${B + 17} ${R - 22} ${B + 20} ${R - 26} ${B + 23}
