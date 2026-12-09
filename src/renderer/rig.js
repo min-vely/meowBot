@@ -15,9 +15,9 @@ function setChar(name, shape) {
   CH = shape ? { ...ch.look, ...shape } : ch.look;
   OL = CH.ol;
   // 'none' paints nothing in SVG, so a missing patch or stripe just leaves the fur showing
-  Object.assign(C, c, { stripe: c.stripe || 'none', faceStripe: c.faceStripe || c.stripe || 'none', spot: c.spot || null, spot2: c.spot2 || null, tip: c.tip || 'none', belly: c.belly || 'none', blaze: c.blaze || 'none',
+  Object.assign(C, c, { stripe: c.stripe || 'none', shade: c.shade || null, faceStripe: c.faceStripe || c.stripe || 'none', spot: c.spot || null, spot2: c.spot2 || null, tip: c.tip || 'none', belly: c.belly || 'none', blaze: c.blaze || 'none',
     eyeLine: c.eyeLine || null, eyeWhite: c.eyeWhite || '#fff', hair: c.hair || c.ink, hairLine: c.hairLine || c.ink, point: c.point || c.fur, ear: c.ear || null, tail: c.tail || c.fur, hindleg: c.hindleg || c.fur, foreleg: c.foreleg || c.fur, paw: c.paw || c.fur });
-  Object.assign(TIP, { base: c.belly || c.fur, patch: c.belly ? c.fur : 'none', stripe: C.stripe, faceStripe: C.faceStripe, spot: C.spot, spot2: C.spot2, ear: C.ear, tail: c.tail || null, fluffy: !!CH.fluffy, fold: !!CH.fold, tailTip: null, hair: C.hair, hairLine: C.hairLine, markings: CH.markings, earIn: c.earIn, ink: c.ink, text: '#2a2421',
+  Object.assign(TIP, { base: c.belly || c.fur, patch: c.belly ? c.fur : 'none', stripe: C.stripe, faceStripe: C.faceStripe, spot: C.spot, spot2: C.spot2, ear: C.ear, tail: c.tail || null, fluffy: !!CH.fluffy, fold: !!CH.fold, smallEar: !!CH.smallEar, tailTip: null, hair: C.hair, hairLine: C.hairLine, markings: CH.markings, earIn: c.earIn, ink: c.ink, text: '#2a2421',
     solid: !c.belly, lineW: Math.min(4, OL), crayon: !!CH.crayon }, ch.tip);
 }
 setChar(DEFAULT_CHARACTER);
@@ -84,10 +84,59 @@ const MARKINGS = {
   // black all over with large patches in spot that run into each other; no white anywhere
   tortie: { body: [[0.34, 0.7, 0.9, 0.44, 2], [-0.3, 0.0, 0.44, 0.72, 1], [0.36, -0.72, 0.62, 0.34, 0], [0.74, -0.2, 0.36, 0.62, 1], [1.25, -0.7, 0.32, 0.42, 0]],
     tail: [2.4, 0.2, 1.1, 0.6, 0], tail2: [5.6, -0.1, 1.4, 0.75, 1], legs: 1.5, patchFace: true, cheek: true },
+  rosettes: { body: [], rosettes: true }, // see ROSETTES
   // saddle over the rump, a bean on the side, a half circle at the belly, one black ear, a band on the outer
   // half of the tail (kept off the root, or it runs into the saddle when the cat is curled up)
   cow: { body: [[0.02, 0.72, 1.0, 0.72, 3], [0.5, -0.24, 0.56, 0.38, 4], [0.82, -1.02, 0.3, 0.34, 5]], tailBand: [4.6, 6.2], ear: true, muzzle: true },
 };
+// Leopard rosettes: [along the body -1..1 (rump to chest), across it (1 back, -1 belly), size, shape, turn]. They
+// are spread over the length of the whole body, so they keep apart when it is short (sitting).
+const ROSETTES = [
+  [-0.62, 0.62, 1, 0, 0.4], [-0.27, 0.74, 1.05, 1, 2], [0.1, 0.7, 1, 2, 3.5], [0.46, 0.72, 0.95, 0, 5],
+  [-0.84, 0.12, 0.95, 2, 1], [-0.46, 0.16, 1.15, 1, 4.2], [-0.08, 0.2, 1.1, 0, 0.8], [0.3, 0.2, 1.1, 2, 2.6], [0.68, 0.24, 0.95, 1, 5.5],
+  [-0.66, -0.36, 1, 0, 3], [-0.27, -0.32, 1.05, 2, 5.2], [0.11, -0.3, 1, 1, 1.5], [0.5, -0.28, 1, 0, 4], [0.84, -0.2, 0.8, 2, 0.5],
+  [-0.42, -0.78, 0.8, 1, 2.2], [-0.06, -0.78, 0.8, 0, 4.6], [0.32, -0.76, 0.8, 2, 1.2], [0.66, -0.68, 0.75, 1, 3.3],
+];
+// The brown middle sits off-centre and breaks through the ring on one side.
+function rosette(x, y, r, shape, turn) {
+  const at = (o) => (dx, dy) => [x + Math.cos(turn) * (dx + o) - Math.sin(turn) * dy, y + Math.sin(turn) * (dx + o) + Math.cos(turn) * dy];
+  return blotch(shape, r, r * 0.86, at(0), C.spot) + blotch(shape + 1, r * 0.55, r * 0.45, at(r * 0.3), C.spot2);
+}
+function rosettes(s) {
+  const dx = s.cx - s.hx, dy = s.cy - s.hy, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, nx = uy, ny = -ux, r = (s.hr + s.cr) / 2;
+  return ROSETTES.map(([a, n, size, shape, turn]) => {
+    const along = a * (d / 2 + r), across = n * r;
+    return rosette((s.hx + s.cx) / 2 + ux * along + nx * across, (s.hy + s.cy) / 2 + uy * along + ny * across, size * r * 0.21, shape, turn + Math.atan2(dy, dx));
+  }).join('');
+}
+// Ticking: short strokes of hair, two for each place a rosette would have, lying towards the tail.
+function ticking(s) {
+  const dx = s.cx - s.hx, dy = s.cy - s.hy, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, nx = uy, ny = -ux, r = (s.hr + s.cr) / 2;
+  return `<path d="${ROSETTES.flatMap(([a, n]) => [[a, n], [a + 0.17, n - 0.24]]).map(([a, n]) => {
+    const along = a * (d / 2 + r), across = n * r;
+    return `M${f((s.hx + s.cx) / 2 + ux * along + nx * across)} ${f((s.hy + s.cy) / 2 + uy * along + ny * across)} l${f(-ux * 3.2 - nx * 1.3)} ${f(-uy * 3.2 - ny * 1.3)}`;
+  }).join(' ')}" fill="none" stroke="${C.hairLine}" stroke-width="1.5" stroke-linecap="round"/>`;
+}
+// Classic tabby: a thick open swirl on the side, with curves on the rump and the shoulder. Coordinates as for the rosettes.
+const SWIRL = [
+  'M-0.2,0.02 C-0.1,0.1 0,-0.04 -0.06,-0.18 C-0.16,-0.4 -0.5,-0.32 -0.52,0.04 C-0.53,0.46 -0.2,0.62 0.04,0.5 C0.3,0.36 0.3,-0.16 0.16,-0.56',
+  'M-0.9,0.36 C-0.78,0.1 -0.84,-0.3 -0.62,-0.62',
+  'M0.42,0.98 C0.6,0.6 0.46,0 0.52,-0.4',
+  'M0.8,0.6 C0.86,0.3 0.76,0 0.82,-0.3',
+].join(' ');
+// Darker back: everything above a ragged edge, like hair lying over the lighter side. Coordinates as for the rosettes.
+function shade(s) {
+  const dx = s.cx - s.hx, dy = s.cy - s.hy, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, nx = uy, ny = -ux, r = (s.hr + s.cr) / 2;
+  const at = (a, n) => `${f((s.hx + s.cx) / 2 + ux * a * (d / 2 + r) + nx * n * r)} ${f((s.hy + s.cy) / 2 + uy * a * (d / 2 + r) + ny * n * r)}`;
+  let p = `M${at(1.2, 1.4)} L${at(1.2, 0.5)}`;
+  for (let i = 0, a = 1.2; a > -1.2; i++, a -= 0.1) p += ` L${at(a, 0.5 + 0.06 * Math.sin(i * 1.7))} L${at(a - 0.09, 0.36 + 0.05 * Math.sin(i * 2.3))}`;
+  return `<path d="${p} L${at(-1.2, 1.4)} Z" fill="${C.shade}"/>`;
+}
+function swirl(s) {
+  const dx = s.cx - s.hx, dy = s.cy - s.hy, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, nx = uy, ny = -ux, r = (s.hr + s.cr) / 2;
+  const at = (_, a, n) => `${f((s.hx + s.cx) / 2 + ux * a * (d / 2 + r) + nx * n * r)} ${f((s.hy + s.cy) / 2 + uy * a * (d / 2 + r) + ny * n * r)}`;
+  return `<path d="${SWIRL.replace(/(-?[\d.]+),(-?[\d.]+)/g, at)}" fill="none" stroke="${C.stripe}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
 // place(x, y) turns the spot's own coordinates into drawing coordinates
 function blotch(shape, rx, ry, place, col) {
   const ring = LUMPS[shape % LUMPS.length], n = ring.length, pts = [];
@@ -126,14 +175,17 @@ function leg(root, paw, bend, w, col, pawCol, beans = 0, spot = null) {
     return `<path d="M${f(x + nx)} ${f(y + ny)} L${f(x - nx * 0.2)} ${f(y - ny * 0.2)}" stroke="${C.stripe}" stroke-width="${f(CH.stripeW * 0.8)}" stroke-linecap="round"/>`;
   }).join('');
   let spots = '';
-  if (C.spot && spot && MARKINGS[CH.markings].legs) {
+  const dots = C.spot && MARKINGS[CH.markings].rosettes;
+  if (C.spot && spot && (dots || MARKINGS[CH.markings].legs)) {
     const at = (u) => {
       const q = (a, m, b) => (1 - u) ** 2 * a + 2 * u * (1 - u) * m + u * u * b;
       const dx = (1 - u) * (mx - rx) + u * (px - mx), dy = (1 - u) * (my - ry) + u * (py - 3 - my), l = Math.hypot(dx, dy) || 1;
       return [q(rx, mx, px), q(ry, my, py - 3), -dy / l, dx / l];
     };
-    const L = Math.hypot(px - rx, py - ry) || 1, size = MARKINGS[CH.markings].legs;
-    spots = limbBlotch(spot.shape, at, w, spot.u, spot.v * w, Math.min(0.22, 5.5 / L) * size, w * 0.5 * size, C.spot);
+    const L = Math.hypot(px - rx, py - ry) || 1;
+    if (dots) spots = [[0.2, -0.22], [0.42, 0.25], [0.64, -0.2]].map(([u, v], i) => limbBlotch(i, at, w, u, v * w, 2.6 / L, w * 0.24, C.spot)).join('');
+    const size = MARKINGS[CH.markings].legs;
+    if (!dots) spots = limbBlotch(spot.shape, at, w, spot.u, spot.v * w, Math.min(0.22, 5.5 / L) * size, w * 0.5 * size, C.spot);
   }
   return tube(d, w, col) + bands + spots +
     `<ellipse cx="${f(px + 1.5)}" cy="${f(py - 3.2)}" rx="${f(rx0)}" ry="${f(ry0)}" fill="${pawCol}" stroke="${C.ink}" stroke-width="${OL}"/>` + pads;
@@ -254,7 +306,7 @@ function tail(s, t) {
     const [ax, ay] = pts[k], [bx2, by2] = pts[k + 1];
     const dx = bx2 - ax, dy = by2 - ay, l = Math.hypot(dx, dy) || 1;
     const nx = -dy / l * 5, ny = dx / l * 5;
-    out += `<path d="M${f(ax + nx)} ${f(ay + ny)} Q${f((ax + bx2) / 2)} ${f((ay + by2) / 2)} ${f(ax - nx + dx * 0.3)} ${f(ay - ny + dy * 0.3)}" fill="none" stroke="${C.stripe}" stroke-width="2" stroke-linecap="round"/>`;
+    out += `<path d="M${f(ax + nx)} ${f(ay + ny)} Q${f((ax + bx2) / 2)} ${f((ay + by2) / 2)} ${f(ax - nx + dx * 0.3)} ${f(ay - ny + dy * 0.3)}" fill="none" stroke="${C.stripe}" stroke-width="${CH.ringW || 2}" stroke-linecap="${CH.ringW ? 'butt' : 'round'}"/>`;
   }
   const tip = `M${f(pts[N - 1][0])} ${f(pts[N - 1][1])} L${f(pts[N][0])} ${f(pts[N][1])}`;
   if (puff <= 0.05) out += `<path d="${tip}" fill="none" stroke="${C.tip}" stroke-width="${f(tw)}" stroke-linecap="round"/>`;
@@ -331,6 +383,10 @@ function torso(s) {
     stripes += `<path d="M${f(px - nx * (r + 2))} ${f(py - ny * (r + 2))} Q${f(px - nx * r * 0.8 - ux * 3)} ${f(py - ny * r * 0.8 - uy * 3)} ${f(px - nx * r * top - ux * 2)} ${f(py - ny * r * top - uy * 2)}" fill="none" stroke="${C.stripe}" stroke-width="${CH.stripeW}" stroke-linecap="round"/>`;
   }
   const mx = (s.hx + s.cx) / 2, my = (s.hy + s.cy) / 2, ar = (s.hr + s.cr) / 2;
+  if (C.spot && MARKINGS[CH.markings].rosettes) stripes = rosettes(s);
+  if (CH.ticked) stripes = ticking(s);
+  if (CH.swirl) stripes = swirl(s);
+  if (C.shade) stripes = shade(s);
   // t: along the spine (0 hip, 1 chest), n: across it (1 back, -1 belly), then size and shape
   const spots = !C.spot ? '' : MARKINGS[CH.markings].body
     .map(([t, n, w, h, shape, second]) => {
@@ -350,7 +406,7 @@ function torso(s) {
 
 // Back thigh: just a drawn contour line, like a sketch.
 function haunch(s) {
-  if (s.haunch < 0.05) return '';
+  if (s.haunch < 0.05 || CH.swirl || (C.spot && MARKINGS[CH.markings].rosettes)) return '';
   const rx = s.hr * 0.7 * s.haunch, ry = s.hr * 0.78 * s.haunch;
   const x = s.hx + s.hr * 0.12, y = s.hy + s.hr * 0.12;
   const contour = CH.haunchLine === false ? '' : `<path d="M${f(x - rx * 0.9)} ${f(y + ry * 0.2)} C${f(x - rx * 1.0)} ${f(y - ry * 0.9)} ${f(x + rx * 0.7)} ${f(y - ry * 1.05)} ${f(x + rx * 0.95)} ${f(y + ry * 0.1)}" fill="none" stroke="${C.ink}" stroke-width="${OL * 0.85}" stroke-linecap="round"/>`;
@@ -475,7 +531,9 @@ function head(s, part = 'fur') {
   }
   const mk = (C.spot && MARKINGS[CH.markings]) || {}, colR = mk.ear ? C.spot : null;
   const top = mk.split || CH.blazeHalf ? C.spot : C.point; // head and ears above the ㅅ
-  const earL = `M-30 -6 L-24 ${ear} L-4 -26 Z`, earR = `M30 -6 L24 ${ear} L4 -26 Z`;
+  const base = CH.smallEar ? 10 : 4; // inner end of the ears
+  const tipX = CH.earX || 24, inX = tipX - 0.5 - (tipX - 24) * 0.15; // tips of the ears and of the pink in them
+  const earL = `M-30 -6 L${-tipX} ${ear} L${-base} -26 Z`, earR = `M30 -6 L${tipX} ${ear} L${base} -26 Z`;
   // earOut: "airplane" ears — each ear swings outward around its base and flattens a bit
   const eo = s.earOut || 0;
   const tL = `rotate(${f(-36 * eo)} -17 -18) translate(0 ${f(4 * eo)})`, tR = `rotate(${f(36 * eo)} 17 -18) translate(0 ${f(4 * eo)})`;
@@ -489,8 +547,8 @@ function head(s, part = 'fur') {
   return `<g transform="${tfFur}">
     <g transform="${tL}">${inkEar(earL)}</g><g transform="${tR}">${inkEar(earR)}</g>
     ${CH.fluffy ? `<path d="${CHEEKS}" fill="${C.ink}" stroke="${C.ink}" stroke-width="${OL * 2}" stroke-linejoin="round"/>` : ''}<ellipse cx="0" cy="0" rx="34" ry="28.5" fill="${C.ink}" stroke="${C.ink}" stroke-width="${OL * 2}"/>${CH.fluffy ? `<path d="${CHEEKS}" fill="${C.blaze}"/>` : ''}
-    <g transform="${tL}"><path d="${earL}" fill="${C.ear || top}"/><path d="M-26 -10 L-23.5 ${f(ear + 7)} L-7 -23 Z" fill="${C.earIn}"/></g>
-    <g transform="${tR}"><path d="${earR}" fill="${colR || (mk.split ? C.spot2 : mk.patchFace ? C.spot : C.ear || top)}"/>${colR ? '' : `<path d="M26 -10 L23.5 ${f(ear + 7)} L7 -23 Z" fill="${C.earIn}"/>`}</g>
+    <g transform="${tL}"><path d="${earL}" fill="${C.ear || top}"/><path d="M-26 -10 L${f(-inX)} ${f(ear + 7)} L${-base - 3} -23 Z" fill="${C.earIn}"/></g>
+    <g transform="${tR}"><path d="${earR}" fill="${colR || (mk.split ? C.spot2 : mk.patchFace ? C.spot : C.ear || top)}"/>${colR ? '' : `<path d="M26 -10 L${f(inX)} ${f(ear + 7)} L${base + 3} -23 Z" fill="${C.earIn}"/>`}</g>
     <defs><clipPath id="headClip"><ellipse cx="0" cy="0" rx="34" ry="28.5"/></clipPath></defs>
     <ellipse cx="0" cy="0" rx="34" ry="28.5" fill="${top}"/>
     <g clip-path="url(#headClip)">
@@ -595,8 +653,11 @@ function renderCat(s, t, phase, morph) {
     headY: s.headY + bob * 0.6 - breath * 0.4, headS: s.headS * CH.head };
   // keep a slimmer body resting on the same ground line
   b.hy += s.hr * (1 - CH.body) * 0.5; b.cy += s.cr * (1 - CH.body) * 0.3;
-  if (CH.short) { // shorter legs: the body comes down as far as the floor allows, raised paws come along
-    const down = (y, r) => Math.min(CH.short, Math.max(0, 152.5 - y - r));
+  if (CH.short) { // shorter (or longer) legs: the body comes down as far as the floor allows, raised paws come along
+    const down = (y, r) => {
+      const room = Math.max(0, 152.5 - y - r); // below the body
+      return CH.short > 0 ? Math.min(CH.short, room) : CH.short * Math.min(1, room / 5); // longer: only what isn't on the floor goes up
+    };
     const hip = down(b.hy, b.hr), chest = down(b.cy, b.cr);
     b.hy += hip; b.cy += chest; b.headY += chest;
     for (const [k, by] of [['fny', chest], ['ffy', chest], ['bny', hip], ['bfy', hip]]) b[k] += by * Math.min(1, Math.max(0, (158 - b[k]) / 30));
@@ -634,7 +695,7 @@ function drawCoat(b, t, phase, flip) {
   const neckBack = CH.neck ? tube(nd, 17, C.fur) : '';
   const neck = CH.neck
     ? `<path d="${nd}" stroke="${C.fur}" stroke-width="17" stroke-linecap="round"/>` +
-`<defs><clipPath id="neckClip"><polygon points="${neckBox}"/><circle cx="${f(n0[0])}" cy="${f(n0[1])}" r="9.2"/></clipPath></defs><g clip-path="url(#neckClip)">${bib(b)}</g>`
+`<defs><clipPath id="neckClip"><polygon points="${neckBox}"/><circle cx="${f(n0[0])}" cy="${f(n0[1])}" r="9.2"/></clipPath></defs><g clip-path="url(#neckClip)">${C.spot && MARKINGS[CH.markings].rosettes ? rosettes(b) : CH.ticked ? ticking(b) : CH.swirl ? swirl(b) : C.shade ? shade(b) : ''}${bib(b)}</g>`
     : '';
 
   const pw = (x, y, o) => { const [dx, dy] = off(o); return [x + dx, y + dy]; };
@@ -668,5 +729,5 @@ function drawCoat(b, t, phase, flip) {
     </g></g>`;
 }
 
-window.Rig = { POSES, FACE, EXTRA, renderCat, STRIDE, setChar, setStatus, TIP, blotch, speckParts };
+window.Rig = { POSES, FACE, EXTRA, renderCat, STRIDE, setChar, setStatus, TIP, blotch, rosette, speckParts };
 })();

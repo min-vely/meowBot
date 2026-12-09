@@ -2,27 +2,32 @@
 // its cat-shaped tooltip are all made from the entry here. Used by main (menu) and the renderer (drawing).
 //
 // name    label in the right-click menu
+// breed   true: listed under 품종, otherwise under 코숏
 // colors  fur: main coat            stripe: tabby stripes (null = a cat without stripes)
 //         tip: end of the tail (null = same as the fur)
 //         belly, blaze: chest + belly, lower face    (null = no patch, the fur goes all the way)
 //         foreleg, hindleg, paw: legs, all four paws (null = same as the fur)
-//         spot: irregular blotches (leave out = none; needs look.markings)   spot2: second colour, for 'calico'
+//         spot: irregular blotches (leave out = none; needs look.markings)   spot2: second colour, for 'calico' and 'rosettes'
 //         faceStripe: stripes on the head, when they differ from `stripe`
+//         shade: a darker back (leave out = none)
 //         eyeLine: closed eyes on a black head: pure black gets no crayon grain (leave out = ink)
 //         point: ears, mask and tail, when darker than the fur
 //         tail: when it differs from the fur
 //         ear: the ears around the pink (leave out = same as the head)
-//         hair, hairLine: strokes of hair on the tail and on the body, for look.fluffy
+//         hair, hairLine: strokes of hair on the tail and on the body, for look.fluffy and look.ticked
 //         eyeWhite: the white of the eyes (leave out = white)
 //         ink: outlines             the rest are small face parts
 // tip     optional changes to the tooltip, which otherwise follows the colours above:
 //         base, patch, stripe, spot, earIn, ink, text, and tailTip (colour of the tail from its last stripe on)
 // look    proportions and drawing style (see rig.js). Shapes and motion are shared by all cats.
 //         body, legW, tailW: how thick the body, legs and tail are
-//         tailL: how long the tail is
+//         tailL: how long the tail is   ringW: width of the stripes on it (leave out = thin)
 //         headW, headH: how wide and how high the head is
-//         short: how much shorter the legs are (the body sits that much lower)
+//         short: how much shorter the legs are (the body sits that much lower). Negative: longer
+//         ticked: fine flecks all over the body
+//         swirl: a thick swirl on the side instead of the stripes
 //         fold: small ears folded forward
+//         ear: how high the ears are   earX: how far out their tips are (leave out = 24, nearly upright)   smallEar: narrow ones (with a lower `ear`)
 //         faceY: moves eyes and muzzle down the face   muzzleY: only the muzzle
 //         fluffy: long hair (plume of a tail, ruff, cheek tufts)
 //         fullStripes: stripes on the belly and legs too
@@ -31,7 +36,7 @@
 //         mask: `blaze` is a mask over the middle of the face instead of a ㅅ
 //         blazeHalf: `blaze` is the lower half of the face, and the head above it is in `spot`
 //         blazeTall: a ㅅ that reaches the crown and parts the two colours
-//         markings: where the `spot` blotches go, 'scattered', 'calico', 'tortie' or 'cow' (MARKINGS in rig.js)
+//         markings: where the `spot` blotches go, 'scattered', 'calico', 'tortie', 'cow' or 'rosettes' (MARKINGS in rig.js)
 //         darkGrain: 0..1, how much of the white crayon grain stays on dark fur (leave out = all of it)
 //         lineGrain: the same for the outlines, with darkGrain. On a dark cat the specks there look like a dotted line
 (() => {
@@ -42,6 +47,7 @@ const SLENDER = { // visible neck, round white eyes with dot pupils, thick crayo
 const SLIM = { ...SLENDER, body: 0.76, legW: 0.7, tailW: 0.85 };
 // Scottish Fold: round head, small folded ears, short legs, eyes and muzzle close together
 const FOLD = { ...SLENDER, body: 0.92, head: 0.72, headW: 1.05, headH: 1.14, tailW: 1.35, tailL: 0.88, short: 8, fold: true, eyeX: 14.5, muzzleY: 0.4, faceY: 4 };
+const MUNCHKIN = { ...FOLD, fold: false, smallEar: true, ear: 0.86 }; // the same with small upright ears
 const CHEESE = { ink: '#1f1d1c', fur: '#ecb94e', stripe: '#c9842a', tip: '#c9842a', belly: '#ffffff', blaze: '#ffffff', foreleg: '#ffffff', paw: '#ffffff',
   earIn: '#f2876f', blush: '#f8b2bb', nose: '#2a2421', muzzle: '#efbe52', mouthIn: '#c75a6a', tongue: '#ef7f8e' };
 const WHITE = { ...CHEESE, fur: '#ffffff', stripe: null, tip: null, belly: null, blaze: null, foreleg: null, paw: null,
@@ -97,35 +103,65 @@ const CHARACTERS = { // in the order of the menu
     tip: { text: '#ffffff' },
   },
   russianblue: { // slimmer than the others
-    name: '러시안블루',
+    name: '러시안블루', breed: true,
     colors: { ...WHITE, fur: '#5d6672', muzzle: '#7b8490', nose: '#262b33', eyeWhite: '#c9e6a6' },
     look: { ...SLIM, darkGrain: 0.08, lineGrain: 0.2 },
     tip: { text: '#ffffff' },
   },
   ragdoll: { // long-haired, cream with darker ears, mask and tail, sapphire eyes
-    name: '랙돌',
+    name: '랙돌', breed: true,
     colors: { ...WHITE, fur: '#f1e5d6', point: '#8f786b', ear: '#4a3e34', blaze: '#ffffff', foreleg: '#ffffff', hindleg: '#ffffff', paw: '#ffffff',
       hair: '#6f5a4f', hairLine: '#cbb8a5', earIn: '#efb3b5', nose: '#e58f9e', eyeWhite: '#0078ff' },
     look: { ...SLENDER, fluffy: true, body: 0.92, head: 0.7, legW: 0.88, blazeTop: -17, darkGrain: 0.3 },
     tip: { patch: '#8f786b', stripe: 'none' },
   },
   siamese: { // Russian Blue's build, cream with dark mask, ears, legs and tail
-    name: '샴',
+    name: '샴', breed: true,
     colors: { ...WHITE, fur: '#f1e5d6', blaze: SEAL, ear: SEAL, foreleg: SEAL, hindleg: SEAL, paw: SEAL, tail: SEAL,
       earIn: '#e3a9a8', muzzle: '#78665a', nose: '#000000', eyeLine: '#000000', eyeWhite: '#8fbbe0' },
     look: { ...SLIM, mask: true, darkGrain: 0.25 },
   },
-  whitefold: { name: '화이트 스코티쉬폴드', colors: WHITE, look: FOLD },
-  lightgreyfold: { // brownish grey, white below the ㅅ, on the belly and the paws
-    name: '연회색 스코티쉬폴드',
-    colors: { ...WHITE, fur: '#a49a90', belly: '#ffffff', blaze: '#ffffff', foreleg: '#ffffff', paw: '#ffffff' },
+  whitefold: { name: '화이트 스코티쉬폴드', breed: true, colors: WHITE, look: FOLD },
+  lightgreyfold: { // light, slightly warm grey, white below the ㅅ, on the belly and the paws
+    name: '연회색 스코티쉬폴드', breed: true,
+    colors: { ...WHITE, fur: '#aca8a7', belly: '#ffffff', blaze: '#ffffff', foreleg: '#ffffff', paw: '#ffffff' },
     look: { ...FOLD, blazeTop: -9, blazeUp: -2, darkGrain: 0.35, lineGrain: 0.4 },
   },
   greyfold: { // darker, one colour all over, amber eyes
-    name: '회색 스코티쉬폴드',
+    name: '회색 스코티쉬폴드', breed: true,
     colors: { ...WHITE, fur: '#857c7b', muzzle: '#a09796', nose: '#000000', eyeWhite: '#f7d083' },
     look: { ...FOLD, darkGrain: 0.2, lineGrain: 0.4 },
     tip: { text: '#ffffff' },
+  },
+  creammunchkin: { // a Scottish Fold's build with small upright ears; cream with faint stripes on the head only, white ㅅ, belly and paws
+    name: '크림 먼치킨', breed: true,
+    colors: { ...WHITE, fur: '#f1dcc5', faceStripe: '#dfc0a1', belly: '#ffffff', blaze: '#ffffff', paw: '#ffffff', nose: '#ee9a98' },
+    look: { ...MUNCHKIN, blazeTop: -13, blazeUp: -2 },
+  },
+  bengal: { // golden with leopard rosettes: dark rings (spot) with a brown middle (spot2)
+    name: '벵갈', breed: true,
+    colors: { ...WHITE, fur: '#e0ae6c', stripe: '#4a2f1d', tip: '#4a2f1d', spot: '#4a2f1d', spot2: '#b87a3e', earIn: '#f2a895', muzzle: '#f6dfb8', nose: '#4a2f1d' },
+    look: { ...SLENDER, markings: 'rosettes', ringW: 5, darkGrain: 0.35, lineGrain: 0.4 },
+    tip: { stripe: 'none', tailTip: '#4a2f1d' },
+  },
+  abyssinian: { // reddish brown with fine ticking, apricot belly, large ears; slimmer than a Bengal, on longer legs
+    name: '아비시니안', breed: true,
+    colors: { ...WHITE, fur: '#c98450', faceStripe: '#7a4626', hairLine: '#a5632f', tip: '#4a2f1d', belly: '#ecbd8c', earIn: '#f2a895', muzzle: '#f6dfc0', nose: '#a3503e', eyeWhite: '#e6e09a' },
+    look: { ...SLENDER, body: 0.74, legW: 0.66, tailW: 0.88, short: -6, ear: 1.32, earX: 33, ticked: true, darkGrain: 0.35, lineGrain: 0.4 },
+    tip: { tailTip: '#4a2f1d' },
+  },
+  americanshorthair: { // silver with bold dark swirls on the sides
+    name: '아메리칸 숏헤어', breed: true,
+    colors: { ...WHITE, fur: '#d0d2d4', stripe: '#55535a', tip: '#55535a', muzzle: '#e9eaeb', nose: '#c9756a' },
+    look: { ...SLENDER, fullStripes: true, swirl: true, ringW: 5, darkGrain: 0.3, lineGrain: 0.4 },
+    tip: { tailTip: '#55535a' },
+  },
+  britishshorthair: { // a munchkin's build; golden with a darker back, cream chest and lower face, blue-green eyes
+    name: '브리티쉬 숏헤어', breed: true,
+    colors: { ...WHITE, fur: '#cfa575', shade: '#927350', faceStripe: '#a37d52', tip: '#6b5238', belly: '#f3e3cf', blaze: '#f7ebdc', muzzle: '#fbf4ea',
+      nose: '#e08c8a', eyeWhite: '#a9d3c8' },
+    look: { ...MUNCHKIN, blazeTop: -4, blazeUp: -4, darkGrain: 0.35, lineGrain: 0.4 },
+    tip: { tailTip: '#6b5238' },
   },
 };
 const DEFAULT_CHARACTER = 'cheese';

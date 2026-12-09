@@ -242,6 +242,11 @@ function toggleRandomTest() {
   refreshTrayMenu();
 }
 
+const catItems = (which) => Object.entries(CHARACTERS).filter(([, c]) => which(c)).map(([id, { name }]) => ({
+  label: name, type: 'checkbox', checked: !state.random && state.character === id,
+  click: () => { state.character = id; state.random = false; randomTest = false; saveState(); send('set-char', id); refreshTrayMenu(); },
+}));
+
 function buildMenu() {
   return Menu.buildFromTemplate([
     ...config.projects.flatMap((p) => [
@@ -269,12 +274,10 @@ function buildMenu() {
     {
       label: '캐릭터',
       submenu: [
-        // No separator below it: that would make two radio groups, and Electron always checks one item in each.
-        { label: '랜덤', type: 'radio', checked: state.random, click: () => { state.random = true; randomTest = false; saveState(); send('set-random', 'now'); refreshTrayMenu(); } },
-        ...Object.entries(CHARACTERS).map(([id, { name }]) => ({
-          label: name, type: 'radio', checked: !state.random && state.character === id,
-          click: () => { state.character = id; state.random = false; randomTest = false; saveState(); send('set-char', id); refreshTrayMenu(); },
-        })),
+        // Checkboxes, not radio buttons: Electron always checks one radio button in each submenu.
+        { label: '랜덤', type: 'checkbox', checked: state.random, click: () => { state.random = true; randomTest = false; saveState(); send('set-random', 'now'); refreshTrayMenu(); } },
+        { label: '코숏', submenu: catItems((c) => !c.breed) },
+        { label: '품종', submenu: catItems((c) => c.breed) },
       ],
     },
     {
