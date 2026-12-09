@@ -757,7 +757,7 @@ function setTip(target, x, y) {
       // above the ears, so it doesn't cover the face
       const head = headPx();
       x = head.x;
-      y = head.y - 42 * head.k;
+      y = head.y - (window.Rig.TIP.fold ? 28 : 42) * head.k; // folded ears are lower
       gap = 0;
     }
     // The tail is the pointer: bottom right, or mirrored to the bottom left when that is closer.
@@ -793,14 +793,15 @@ function fluffyTip(T, B, R) {
 }
 function tipShape(w, h) {
   const T = 17, B = h - TAIL_H, L = 2, R = w - 2, m = (T + B) / 2; // body top/bottom/left/right/middle
-  const { fluffy, hair, hairLine, tailTip } = window.Rig.TIP;
-  const d = fluffy ? fluffyTip(T, B, R) : `M${L} ${m} C${L} ${T + 6} 6 ${T - 4} 9 4 Q11 0 14 4 L20 ${T - 2} Q28 ${T - 4} 37 ${T - 2} L43 4 Q45.5 0 48 4 L54 ${T}
+  const { fluffy, fold, hair, hairLine, tailTip } = window.Rig.TIP;
+  const d = fluffy ? fluffyTip(T, B, R) : `M${L} ${m} ${fold ? `C${L} ${T + 8} 3 ${T - 1} 7 ${T - 5} Q14 ${T - 11} 21 ${T - 2} Q29 ${T - 4} 37 ${T - 2} Q44 ${T - 11} 51 ${T - 5} Q54 ${T - 3} 55 ${T}`
+    : `C${L} ${T + 6} 6 ${T - 4} 9 4 Q11 0 14 4 L20 ${T - 2} Q28 ${T - 4} 37 ${T - 2} L43 4 Q45.5 0 48 4 L54 ${T}`}
     H${R - 26} C${R - 7} ${T} ${R} ${T + 9} ${R} ${m}
     C${R} ${B - 2} ${R - 5} ${B + 5} ${R - 14} ${B + 12} C${R - 20} ${B + 17} ${R - 22} ${B + 20} ${R - 26} ${B + 23}
     Q${R - 31} ${B + 25} ${R - 30} ${B + 19} C${R - 28} ${B + 12} ${R - 21} ${B + 9} ${R - 23} ${B}
     H26 C9 ${B} ${L} ${B - 9} ${L} ${m} Z`;
   const line = (p, col, sw) => `<path d="${p}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round"/>`;
-  const { base, patch, stripe, spot, spot2, ear, tail, markings, earIn, ink, solid, lineW, crayon } = window.Rig.TIP; // colours of the current cat
+  const { base, patch, stripe, faceStripe, spot, spot2, ear, tail, markings, earIn, ink, solid, lineW, crayon } = window.Rig.TIP; // colours of the current cat
   const blot = ([x, y, rx, ry, shape, second]) => window.Rig.blotch(shape, rx, ry, (dx, dy) => [x + dx, y + dy], (second && spot2) || spot);
   return `<defs>
       <clipPath id="tipClip"><path d="${d}"/></clipPath>
@@ -832,15 +833,16 @@ function tipShape(w, h) {
     ? `<path d="M0 0 H32 V${T - 4} C31 ${T + 1} 28 ${T + 4} 22 ${T + 6} C16 ${T + 8} 13 ${T + 11} 10 ${T + 17} C7 ${T + 22} 4 ${T + 19} 0 ${T + 21} Z" fill="${spot}"/>
         <path d="M33 0 V${T - 4} C34 ${T + 1} 37 ${T + 4} 43 ${T + 6} C52 ${T + 8} 64 ${T + 6} 67 0 Z" fill="${spot2}"/>` +
       [[R - 56, T + 1, 44, 9, 0], [R - 3, T + 17, 16, 25, 1, 1], [34, B, 32, 8, 2], [4, m + 12, 11, 20, 1], [R - 21, B + 12, 12, 9, 0, 1]].map(blot).join('')
-    : [[w * 0.42, T + 1, 21, 9, 0], [R - 5, m - 4, 15, 14, 1], [w * 0.3, B, 17, 8, 2], [5, m + 6, 8, 10, 1], [R - 22, B + 13, 8, 6, 0]].map(blot).join('')}
+    : `<path d="M0 0 H68 C66 ${T + 9} 50 ${T + 5} 38 ${T + 9} C26 ${T + 12} 18 ${T + 10} 12 ${T + 15} C8 ${T + 18} 4 ${T + 15} 0 ${T + 17} Z" fill="${spot}"/>` +
+      [[w * 0.6, T + 1, 21, 9, 0], [R - 5, m - 4, 15, 14, 1], [w * 0.3, B, 17, 8, 2], [R - 22, B + 13, 8, 6, 0]].map(blot).join('')}
       ${tailTip ? `<path d="M${R - 12} ${B + 19} L${R - 28} ${B + 3} L${R - 46} ${B + 12} L${R - 28} ${B + 34} Z" fill="${tailTip}"/>` : '' /* from the last stripe on */}
       ${fluffy ? `<path d="M${R - 52} ${h + 6} V${B + 1} H${w} V${h + 6} Z" fill="${patch}"/>` +
     line(`M${R - 16} ${B + 4} l-3 5 M${R - 27} ${B + 7} l-3 5 M${R - 21} ${B + 13} l-3 4 M${R - 35} ${B + 9} l-1 5`, hair, 1.7) +
     line(`M15 ${m + 4} l-3 5 M19 ${B - 8} l-3 5`, hairLine, 1.7) : ''}
       ${tail ? `<path d="M${R - 40} ${h} V${B + 3} H${R - 24} C${R - 18} ${B} ${R - 10} ${B + 1} ${w} ${B - 6} V${h} Z" fill="${tail}"/>` : ''}
       ${ear ? `<path d="M0 0 H24 V${T - 3} Q12 ${T + 1} 0 ${T + 5} Z M34 0 H56 V${T + 1} Q45 ${T + 1} 34 ${T - 3} Z" fill="${ear}"/>` : ''}
-      <path d="M9 ${T - 1} L11.5 8 L17 ${T - 1} Z ${markings === 'cow' ? '' : `M40 ${T - 1} L45.5 8 L50 ${T - 1} Z`}" fill="${earIn}"/>
-      ${line(`M24 ${T - 2} L24.5 ${T + 5} M29 ${T - 3} V${T + 6} M34 ${T - 2} L33.5 ${T + 5}`, stripe, 2.2)}
+      ${fold ? line(`M21 ${T - 2} Q18 ${T + 2} 15 ${T + 6} Q9 ${T + 4} 4 ${T + 6} M37 ${T - 2} Q40 ${T + 2} 43 ${T + 6} Q49 ${T + 4} 55 ${T}`, ink, 2.8) : `<path d="M9 ${T - 1} L11.5 8 L17 ${T - 1} Z ${markings === 'cow' ? '' : `M40 ${T - 1} L45.5 8 L50 ${T - 1} Z`}" fill="${earIn}"/>`}
+      ${line(`M24 ${T - 2} L24.5 ${T + 5} M29 ${T - 3} V${T + 6} M34 ${T - 2} L33.5 ${T + 5}`, faceStripe, 2.2)}
       ${line(`M${R - 42} ${T} Q${R - 41} ${T + 3} ${R - 43} ${T + 4} M${R - 30} ${T} Q${R - 28} ${T + 4} ${R - 31} ${T + 6} M${R - 18} ${T + 1} Q${R - 17} ${T + 6} ${R - 21} ${T + 9}`, stripe, 2.6)}
       ${line(`M${R} ${m - 5} Q${R - 5} ${m - 5} ${R - 9} ${m - 3} M${R} ${m + 6} Q${R - 5} ${m + 5} ${R - 9} ${m + 5}`, stripe, 2.6)}
       ${line(`M${R - 7} ${B + 7} L${R - 14} ${B + 1} M${R - 16} ${B + 15} L${R - 23} ${B + 8}`, stripe, 2.6)}

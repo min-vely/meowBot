@@ -15,9 +15,9 @@ function setChar(name, shape) {
   CH = shape ? { ...ch.look, ...shape } : ch.look;
   OL = CH.ol;
   // 'none' paints nothing in SVG, so a missing patch or stripe just leaves the fur showing
-  Object.assign(C, c, { stripe: c.stripe || 'none', spot: c.spot || null, spot2: c.spot2 || null, tip: c.tip || 'none', belly: c.belly || 'none', blaze: c.blaze || 'none',
+  Object.assign(C, c, { stripe: c.stripe || 'none', faceStripe: c.faceStripe || c.stripe || 'none', spot: c.spot || null, spot2: c.spot2 || null, tip: c.tip || 'none', belly: c.belly || 'none', blaze: c.blaze || 'none',
     eyeLine: c.eyeLine || null, eyeWhite: c.eyeWhite || '#fff', hair: c.hair || c.ink, hairLine: c.hairLine || c.ink, point: c.point || c.fur, ear: c.ear || null, tail: c.tail || c.fur, hindleg: c.hindleg || c.fur, foreleg: c.foreleg || c.fur, paw: c.paw || c.fur });
-  Object.assign(TIP, { base: c.belly || c.fur, patch: c.belly ? c.fur : 'none', stripe: C.stripe, spot: C.spot, spot2: C.spot2, ear: C.ear, tail: c.tail || null, fluffy: !!CH.fluffy, tailTip: null, hair: C.hair, hairLine: C.hairLine, markings: CH.markings, earIn: c.earIn, ink: c.ink, text: '#2a2421',
+  Object.assign(TIP, { base: c.belly || c.fur, patch: c.belly ? c.fur : 'none', stripe: C.stripe, faceStripe: C.faceStripe, spot: C.spot, spot2: C.spot2, ear: C.ear, tail: c.tail || null, fluffy: !!CH.fluffy, fold: !!CH.fold, tailTip: null, hair: C.hair, hairLine: C.hairLine, markings: CH.markings, earIn: c.earIn, ink: c.ink, text: '#2a2421',
     solid: !c.belly, lineW: Math.min(4, OL), crayon: !!CH.crayon }, ch.tip);
 }
 setChar(DEFAULT_CHARACTER);
@@ -172,7 +172,7 @@ function plume(pts, puff) {
 
 function tail(s, t) {
   const bx = s.hx - s.hr * 0.85, by = s.hy - s.hr * 0.15;
-  const N = 8, L = 6.8;
+  const N = 8, L = 6.8 * (CH.tailL || 1);
   let x = bx, y = by;
   const pts = [[x, y]];
   for (let k = 0; k < N; k++) {
@@ -364,6 +364,9 @@ function blazePath() {
   if (CH.mask) { // not a ㅅ but a dark mask: muzzle, around the eyes, narrowing up the forehead
     return 'M0 -23.5 C7 -22.5 12 -18.5 18 -16.5 C26 -14 30.5 -6 30 2 C29.5 10 26 16 21 20.5 C15 26 8 29 0 29 C-8 29 -15 26 -21 20.5 C-26 16 -29.5 10 -30 2 C-30.5 -6 -26 -14 -18 -16.5 C-12 -18.5 -7 -22.5 0 -23.5 Z';
   }
+  if (CH.blazeHalf) { // a slightly wavy line across the middle of the eyes
+    return 'M-40 3 C-33 0 -28 4 -21 2.5 C-13 1 -8 -2 0 -1 C8 0 12 3.5 20 2 C27 0.5 33 4 40 1.5 V32 H-40 Z';
+  }
   if (CH.blazeTall) { // a tall ㅅ: a thin tip at the crown, leaning a little, that opens out softly above the eyes
     return 'M3 -31 C3.5 -25 3 -21 5.5 -17 C8.5 -12 13 -11 19 -8 C26 -4.5 32 1 34 8 V30 H-34 V8 C-32 0 -27 -5 -20 -8 C-13 -11 -7 -11.5 -3.5 -16.5 C-0.5 -21 1.5 -25 3 -31 Z';
   }
@@ -376,11 +379,14 @@ const cheek = (dy) => blotch(1, 10.5, 7.5, (x, y) => [15 + x, 18.5 + y - dy], C.
 // tufts at the cheeks of a long-haired cat
 const CHEEKS = 'M-33 3 Q-35 12 -39 18 Q-34 18.5 -31 17.5 Q-31 21 -33 25 Q-25 25 -18 22 Z M33 3 Q35 12 39 18 Q34 18.5 31 17.5 Q31 21 33 25 Q25 25 18 22 Z';
 
+// right ear of a Scottish Fold
+const FOLD = 'M12 -26.5 C16 -31.5 22 -32.5 26.5 -28 C30 -24.5 32 -20 31.5 -14.5 Q25 -17.5 17 -15.5 Q15.5 -21.5 12 -26.5 Z';
+
 function head(s, part = 'fur') {
   const e = s.eye, ear = (-44 - 7 * s.ear) * CH.ear;
-  const tf = `translate(${f(s.headX)} ${f(s.headY)}) rotate(${f(s.headRot)}) scale(${f(s.headS * 100) / 100})`;
+  const tf = `translate(${f(s.headX)} ${f(s.headY)}) rotate(${f(s.headRot)}) scale(${f(s.headS * 100) / 100}) translate(0 ${CH.faceY || 0})`;
   // fur gets a touch wider than tall; face features stay unstretched
-  const tfFur = `translate(${f(s.headX)} ${f(s.headY)}) rotate(${f(s.headRot)}) scale(${f(s.headS * (CH.headW || 1) * 100) / 100} ${f(s.headS * 100) / 100})`;
+  const tfFur = `translate(${f(s.headX)} ${f(s.headY)}) rotate(${f(s.headRot)}) scale(${f(s.headS * (CH.headW || 1) * 100) / 100} ${f(s.headS * (CH.headH || 1) * 100) / 100})`;
   if (part === 'face') {
     let eyes;
     const patchFace = C.spot && MARKINGS[CH.markings].patchFace; // the left eye and muzzle pad lie on a patch
@@ -421,8 +427,8 @@ function head(s, part = 'fur') {
           <rect x="${f(x - R)}" y="${f(cy - RY)}" width="${f(2 * R)}" height="${f(2 * RY)}" fill="${C.eyeWhite}"/>
           <circle cx="${f(x + 0.6 + look * open)}" cy="${f(py)}" r="${f(prV)}" fill="${C.ink}"/>
           ${open > 0.6 ? `<circle cx="${f(x + 1.8 + look)}" cy="${f(py - 1.6)}" r="1" fill="#fff"/>` : ''}
-          ${half ? `<path d="${above}" fill="${CH.mask ? C.blaze : patchFace && !i ? C.spot : C.point}"/>` : ''}${half && CH.blazeUp ? `<clipPath id="aboveLid${i}"><path d="${above}"/></clipPath>
-          <g clip-path="url(#aboveLid${i})"><path transform="scale(${CH.headW || 1} 1)" d="${blazePath()}" fill="${C.blaze}"/></g>` : '' /* the lid continues the ㅅ */}
+          ${half ? `<path d="${above}" fill="${CH.mask ? C.blaze : (patchFace && !i) || CH.blazeHalf ? C.spot : C.point}"/>` : ''}${half && (CH.blazeUp || CH.blazeHalf) ? `<clipPath id="aboveLid${i}"><path d="${above}"/></clipPath>
+          <g clip-path="url(#aboveLid${i})"><path transform="translate(0 ${-(CH.faceY || 0)}) scale(${CH.headW || 1} ${CH.headH || 1})" d="${blazePath()}" fill="${C.blaze}"/></g>` : '' /* the lid continues the ㅅ */}
         </g>
         <g clip-path="url(#belowLid${i})"><ellipse cx="${x}" cy="${cy}" rx="${f(R)}" ry="${f(RY)}" fill="none" stroke="${C.ink}" stroke-width="${sw}"/></g>
         ${half ? `<path d="M${f(x - lidHalfW)} ${f(lidY)} Q${f(x)} ${f(ctrlY)} ${f(x + lidHalfW)} ${f(lidY)}" fill="none" stroke="${C.ink}" stroke-width="${sw}" stroke-linecap="round"/>` : ''}`;
@@ -468,12 +474,18 @@ function head(s, part = 'fur') {
     </g>`;
   }
   const mk = (C.spot && MARKINGS[CH.markings]) || {}, colR = mk.ear ? C.spot : null;
-  const top = mk.split ? C.spot : C.point; // head and ears above the ㅅ
+  const top = mk.split || CH.blazeHalf ? C.spot : C.point; // head and ears above the ㅅ
   const earL = `M-30 -6 L-24 ${ear} L-4 -26 Z`, earR = `M30 -6 L24 ${ear} L4 -26 Z`;
   // earOut: "airplane" ears — each ear swings outward around its base and flattens a bit
   const eo = s.earOut || 0;
   const tL = `rotate(${f(-36 * eo)} -17 -18) translate(0 ${f(4 * eo)})`, tR = `rotate(${f(36 * eo)} 17 -18) translate(0 ${f(4 * eo)})`;
   const inkEar = (d) => `<path d="${d}" fill="${C.ink}" stroke="${C.ink}" stroke-width="${OL * 2}" stroke-linejoin="round"/>`;
+  if (CH.fold) { // the ears are flaps on top of the head, their tips pointing down to the eyes
+    const flap = (k, tr) => `<g transform="${tr} translate(0 ${f(-2 * s.ear)}) scale(${k} 1)"><path d="${FOLD}" fill="${C.ear || top}" stroke="${C.ink}" stroke-width="${f(OL * 0.85)}" stroke-linejoin="round"/></g>`;
+    return `<g transform="${tfFur}"><ellipse rx="34" ry="28.5" fill="${top}" stroke="${C.ink}" stroke-width="${OL * 2}" paint-order="stroke"/>
+      <defs><clipPath id="headClip"><ellipse rx="34" ry="28.5"/></clipPath></defs><g clip-path="url(#headClip)"><path d="${blazePath()}" fill="${C.blaze}"/></g>
+      ${flap(-1, `rotate(${f(-14 * eo)} -17 -18)`)}${flap(1, `rotate(${f(14 * eo)} 17 -18)`)}</g>`;
+  }
   return `<g transform="${tfFur}">
     <g transform="${tL}">${inkEar(earL)}</g><g transform="${tR}">${inkEar(earR)}</g>
     ${CH.fluffy ? `<path d="${CHEEKS}" fill="${C.ink}" stroke="${C.ink}" stroke-width="${OL * 2}" stroke-linejoin="round"/>` : ''}<ellipse cx="0" cy="0" rx="34" ry="28.5" fill="${C.ink}" stroke="${C.ink}" stroke-width="${OL * 2}"/>${CH.fluffy ? `<path d="${CHEEKS}" fill="${C.blaze}"/>` : ''}
@@ -487,7 +499,7 @@ function head(s, part = 'fur') {
       ${mk.split ? `<path d="M3 -36 V4 H40 V-36 Z" fill="${C.spot2}"/>` : ''}
       <path d="${blazePath()}" fill="${C.blaze}"/>
       ${mk.cheek ? `<g transform="scale(${f(100 / (CH.headW || 1)) / 100} 1)">${cheek(0)}</g>` : ''}
-      <path d="M-7 -27 Q-6 -21 -4.5 -17 M0 -29 L0 -18 M7 -27 Q6 -21 4.5 -17 M-34 -5 Q-28 -5 -23 -3 M34 -5 Q28 -5 23 -3" fill="none" stroke="${C.stripe}" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M-7 -27 Q-6 -21 -4.5 -17 M0 -29 L0 -18 M7 -27 Q6 -21 4.5 -17 M-34 -5 Q-28 -5 -23 -3 M34 -5 Q28 -5 23 -3" fill="none" stroke="${C.faceStripe}" stroke-width="2.2" stroke-linecap="round"/>
     </g>
     ${colR ? `<g transform="${tR}"><path d="${earR}" fill="${colR}"/></g>` : '' /* again, over the light rim of the head */}
   </g>`;
@@ -551,8 +563,9 @@ function speckParts() {
 
 // Changing into another cat: both are drawn in the same pose and with the same, blended proportions. The new coat
 // has a soft, wavy edge that moves from the tail to the head; the old one is cut off where the new one is opaque.
-const blendShape = (from, to, p) => Object.fromEntries(['body', 'head', 'legW', 'tailW'].map((k) =>
-  [k, lerp(CHARACTERS[from].look[k] ?? 1, CHARACTERS[to].look[k] ?? 1, p)]));
+const SHAPE = { body: 1, head: 1, headW: 1, headH: 1, legW: 1, tailW: 1, tailL: 1, short: 0 }; // proportions and their defaults
+const blendShape = (from, to, p) => Object.fromEntries(Object.entries(SHAPE).map(([k, none]) =>
+  [k, lerp(CHARACTERS[from].look[k] ?? none, CHARACTERS[to].look[k] ?? none, p)]));
 function morphEdge(b, t, p, flip) {
   const dx = b.headX - b.hx, dy = b.headY - b.hy, l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l;
   const along = (x, y) => (x - b.hx) * ux + (y - b.hy) * uy; // distance from the hip towards the head
@@ -582,6 +595,12 @@ function renderCat(s, t, phase, morph) {
     headY: s.headY + bob * 0.6 - breath * 0.4, headS: s.headS * CH.head };
   // keep a slimmer body resting on the same ground line
   b.hy += s.hr * (1 - CH.body) * 0.5; b.cy += s.cr * (1 - CH.body) * 0.3;
+  if (CH.short) { // shorter legs: the body comes down as far as the floor allows, raised paws come along
+    const down = (y, r) => Math.min(CH.short, Math.max(0, 152.5 - y - r));
+    const hip = down(b.hy, b.hr), chest = down(b.cy, b.cr);
+    b.hy += hip; b.cy += chest; b.headY += chest;
+    for (const [k, by] of [['fny', chest], ['ffy', chest], ['bny', hip], ['bfy', hip]]) b[k] += by * Math.min(1, Math.max(0, (158 - b[k]) / 30));
+  }
   const d = s.dir;
   const flip = `translate(100 0) scale(${f(d * 100) / 100} 1) translate(-100 0)`;
   let cat;
