@@ -180,6 +180,12 @@ const CHARACTERS = { // in the order of the menu
     colors: { ...WHITE, blaze: '#ffffff', hair: '#c9c1ba', hairLine: '#c9c1ba', eyeWhite: '#a9d8f2', eyeWhite2: '#c4e3a0' },
     look: { ...SLENDER, fluffy: true, longHair: 0.3, head: 0.7 },
   },
+  norwegianforest: { // a Persian's build: brown tabby with a white ㅅ up between the eyes, white ruff, belly and paws, green eyes, hair as full as a chinchilla's
+    name: '노르웨이숲', breed: true,
+    colors: { ...WHITE, fur: '#a8865f', stripe: '#4a3727', faceStripe: '#3a2c22', belly: '#ffffff', blaze: '#ffffff', foreleg: '#ffffff', paw: '#ffffff',
+      hair: '#3a2c22', hairLine: '#6b5640', earIn: '#f2a8a0', nose: '#f0a2a6', eyeWhite: '#bcc78e' },
+    look: { ...SLENDER, fluffy: true, longHair: 0.6, body: 0.92, head: 0.72, legW: 0.95, stripeW: 2.8, blazeTop: -24, blazeUp: 3, darkGrain: 0.35, lineGrain: 0.4 },
+  },
 };
 const DEFAULT_CHARACTER = 'cheese';
 
