@@ -380,13 +380,17 @@ function coatLocks(s) {
   return `<path d="${p} Z"/>`;
 }
 
-// Very long hair: locks of the body's fur (the belly's, where it has one) hanging over the top of a leg, `len` down from its root.
-function legHair([rx, ry], [px, py], w, len) {
-  const d = Math.hypot(px - rx, py - ry) || 1, ux = (px - rx) / d, uy = (py - ry) / d, h = w / 2 + OL + 1.2;
-  const at = (a, v) => `${f(rx + ux * a - uy * v)} ${f(ry + uy * a + ux * v)}`; // a: down the leg, v: across it
-  const e = w / 2 + OL * 0.5; // the edge of the hair ends on the outlines of the leg: two soft locks
+// Very long hair: the body (its outline and coat, torsoAll) drawn again over the top of a leg, so the leg comes out
+// from under the long locks at the body's edge instead of being covered by a patch of its own. The paw goes on top again.
+// Only the top `len` of the leg is covered, ending in two soft locks with an outline: a leg raised across the chest
+// (clapping, grooming) keeps its own outline, and the copy of the body never reaches up over the face.
+function legCover([rx, ry], [px, py], w, k, len) {
+  const d = Math.hypot(px - rx, py - ry) || 1, ux = (px - rx) / d, uy = (py - ry) / d, h = w / 2 + OL * 2;
+  const at = (a, v) => `${f(rx + ux * a - uy * v)} ${f(ry + uy * a + ux * v)}`;
+  const e = w / 2 + OL * 0.5; // the edge of the hair ends on the outlines of the leg
   const edge = `${at(len, e)} Q${at(len + 2.5, e * 0.8)} ${at(len + 2.5, e * 0.35)} Q${at(len, e * 0.15)} ${at(len - 1, 0)} Q${at(len + 2.5, -e * 0.2)} ${at(len + 3.5, -e * 0.6)} Q${at(len + 1, -e * 0.8)} ${at(len, -e)}`;
-  return `<path d="M${at(-h - 1, h * 0.7)} L${at(0, h)} L${at(len, h)} L${edge} L${at(len, -h)} L${at(0, -h)} L${at(-h - 1, -h * 0.7)} Z" fill="${C.belly === 'none' ? C.fur : C.belly}"/>
+  return `<defs><clipPath id="legCover${k}"><path d="M${at(-h - 1, h)} L${at(len, h)} L${edge} L${at(len, -h)} L${at(-h - 1, -h)} Z"/></clipPath></defs>
+    <g clip-path="url(#legCover${k})" opacity="0.999"><use href="#torsoAll"/></g>
     <path d="M${edge}" fill="none" stroke="${C.ink}" stroke-width="${f(OL * 0.8)}" stroke-linecap="round" stroke-linejoin="round"/>`;
 }
 
@@ -431,13 +435,13 @@ function torso(s) {
     }).join('');
   const ang = (base * 180) / Math.PI;
   return `<defs><clipPath id="torsoClip">${shape}</clipPath></defs>
-    <g fill="${C.ink}" stroke="${C.ink}" stroke-width="${OL * 2}" stroke-linejoin="round">${shape}</g>
-    <g fill="${C.fur}">${shape}</g>
+    <g id="torsoAll"><g fill="${C.ink}" stroke="${C.ink}" stroke-width="${OL * 2}" stroke-linejoin="round">${shape}</g>
+    <g id="torsoCoat"><g fill="${C.fur}">${shape}</g>
     <g clip-path="url(#torsoClip)">
       ${stripes}${spots}${CH.fluffy ? flankHair(s) : ''}
       ${CH.neck ? bib(s) : `<ellipse cx="${f(mx - nx * ar * 0.95)}" cy="${f(my - ny * ar * 0.95)}" rx="${f(d * 0.62)}" ry="${f(ar * 0.55)}" transform="rotate(${f(ang)} ${f(mx - nx * ar * 0.95)} ${f(my - ny * ar * 0.95)})" fill="${C.belly}"/>
       <circle cx="${f(s.cx + ux * s.cr * 0.55 - nx * s.cr * 0.25)}" cy="${f(s.cy + uy * s.cr * 0.55 - ny * s.cr * 0.25)}" r="${f(s.cr * 0.82)}" fill="${C.belly}"/>`}
-    </g>`;
+    </g></g></g>`;
 }
 
 // Back thigh: just a drawn contour line, like a sketch.
@@ -706,7 +710,7 @@ function renderCat(s, t, phase, morph) {
     const coat = drawCoat(b, t, phase, flip);
     setChar(morph.from, shape);
     // the two drawings use the same ids
-    const old = drawCoat(b, t, phase, flip).replace(/ id="|url\(#/g, '$&old-');
+    const old = drawCoat(b, t, phase, flip).replace(/ id="|url\(#|href="#/g, '$&old-');
     setChar(morph.to, shape);
     cat = `${morphEdge(b, t, morph.p, flip)}<g clip-path="url(#morphOld)">${old}</g><g mask="url(#morphNew)">${coat}</g>`;
   } else cat = drawCoat(b, t, phase, flip);
@@ -741,8 +745,10 @@ function drawCoat(b, t, phase, flip) {
 
   // locks over the near front leg; they fade where the head is so low that they would cover the chin
   const overLeg = CH.longHair ? Math.max(0, Math.min(1, (Math.hypot(b.headX - fnRoot[0], b.headY - fnRoot[1]) - 40.5) / 1.5)) : 0;
+  const nearLeg = leg(fnRoot, pw(b.fnx, b.fny, 0.25), 1, 13 * LW, C.foreleg, C.paw, sole(b.fny), { u: 0.48, v: 0.28, shape: 0 });
   // the long hair at the belly would hide the hind paws, so they are drawn again over it, with only a few locks on top
-  const hindPaw = (px, py, o, w) => {
+  // the cover over a paw is the coat itself drawn again (torsoCoat), so the belly pattern runs on over it
+  const hindPaw = (px, py, o, w, k) => {
     const [x, y] = pw(px, py, o);
     const rx = w * LW / 2 + 2.2, ry = w * LW / 2 - 0.6, cx = x + 1.5, top = y - 3.2 - ry;
     // how much of the paw is under the body: none of it when the leg is stretched out
@@ -750,7 +756,9 @@ function drawCoat(b, t, phase, flip) {
     const q = (dx, dy) => `${f(cx + dx * rx)} ${f(top + dy * under)}`;
     const edge = `${q(-0.85, 2)} Q${q(-0.6, 4.5)} ${q(-0.35, 5)} Q${q(-0.05, 3.5)} ${q(0.05, 2)} Q${q(0.3, 4)} ${q(0.55, 4.5)} Q${q(0.75, 3.5)} ${q(0.85, 2)}`;
     return `<ellipse cx="${f(cx)}" cy="${f(y - 3.2)}" rx="${f(rx)}" ry="${f(ry)}" fill="${C.paw}" stroke="${C.ink}" stroke-width="${OL}"/>` +
-      (under < 0.05 ? '' : `<path d="M${edge} L${q(0.85, -3)} L${q(-0.85, -3)} Z" fill="${C.fur}"/><path d="M${edge}" fill="none" stroke="${C.ink}" stroke-width="${f(OL * 0.7)}" stroke-linecap="round" stroke-linejoin="round"/>`);
+      (under < 0.05 ? '' : `<defs><clipPath id="pawCover${k}"><path d="M${edge} L${q(0.85, -3)} L${q(-0.85, -3)} Z"/></clipPath></defs>
+        <g clip-path="url(#pawCover${k})" opacity="0.999"><use href="#torsoCoat"/></g>
+        <g clip-path="url(#torsoClip)"><path d="M${edge}" fill="none" stroke="${C.ink}" stroke-width="${f(OL * 0.7)}" stroke-linecap="round" stroke-linejoin="round"/></g>`);
   };
 
   return `<defs>
@@ -769,15 +777,15 @@ function drawCoat(b, t, phase, flip) {
       ${b.tailFront > 0.5 ? '' : tail(b, t)}
       ${leg(bnRoot, pw(b.bnx, b.bny, 0), -1, 14 * LW, C.hindleg, C.paw, 0, { u: 0.6, v: 0.2, shape: 0 })}
       ${neckBack}${CH.fluffy ? ruff(b, true) : ''}
-      ${torso(b)}${CH.longHair ? hindPaw(b.bfx, b.bfy, 0.5, 13) + hindPaw(b.bnx, b.bny, 0, 14) : ''}
+      ${torso(b)}${CH.longHair ? hindPaw(b.bfx, b.bfy, 0.5, 13, 0) + hindPaw(b.bnx, b.bny, 0, 14, 1) : ''}
       ${haunch(b)}
       ${b.tailFront > 0.5 ? tail(b, t) : ''}
       ${ribbon(b)}
       ${neck}${CH.fluffy ? ruff(b, false) : ''}
       ${head(b)}
       ${head(b, 'face')}
-      ${leg(fnRoot, pw(b.fnx, b.fny, 0.25), 1, 13 * LW, C.foreleg, C.paw, sole(b.fny), { u: 0.48, v: 0.28, shape: 0 })}
-      ${overLeg > 0 ? `<g opacity="${f(overLeg * 10) / 10}">${legHair(fnRoot, pw(b.fnx, b.fny, 0.25), 13 * LW, Math.min(7, Math.hypot(b.fnx - fnRoot[0], b.fny - fnRoot[1]) * 0.25))}</g>` : ''}
+      ${nearLeg}
+      ${overLeg > 0 ? `<g opacity="${f(overLeg * 10) / 10}">${legCover(fnRoot, pw(b.fnx, b.fny, 0.25), 13 * LW, 0, Math.min(7, Math.hypot(b.fnx - fnRoot[0], b.fny - fnRoot[1]) * 0.25))}</g>${nearLeg.slice(nearLeg.lastIndexOf('<ellipse'))}` : ''}
     </g></g>`;
 }
 
