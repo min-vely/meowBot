@@ -1,4 +1,4 @@
-// meow — always-on-top cat widget that reacts to GitLab merge requests.
+// meow — always-on-top cat widget that reacts to GitLab merge requests and new Jira tickets.
 const { app, BrowserWindow, ipcMain, screen, shell, Menu, Tray, nativeImage, net, Notification } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -15,13 +15,17 @@ function loadConfig() {
   if (fs.existsSync(userPath)) Object.assign(base, JSON.parse(fs.readFileSync(userPath, 'utf8')));
   // The launcher script passes the token through the environment so it never lands on disk.
   if (process.env.MEOW_GITLAB_TOKEN) base.token = process.env.MEOW_GITLAB_TOKEN.trim();
+  base.projects = base.projects || [];
+  base.jira = Object.assign({ host: '', token: '', sources: [] }, base.jira);
+  if (process.env.MEOW_JIRA_TOKEN) base.jira.token = process.env.MEOW_JIRA_TOKEN.trim();
+  base.jira.host = base.jira.host.replace(/\/+$/, '');
   return base;
 }
 const config = loadConfig();
 
 // ---------- persisted state (seen MR iids) ----------
 const statePath = () => path.join(app.getPath('userData'), 'mr-state.json');
-let state = { initialized: {}, opened: {}, merged: {}, heads: {}, winPos: null, character: DEFAULT_CHARACTER, random: false, bubble: 'fish', yarnColor: '#f48a9a' };
+let state = { initialized: {}, opened: {}, merged: {}, heads: {}, jiraSeen: {}, watch: {}, winPos: null, character: DEFAULT_CHARACTER, random: false, bubble: 'fish', yarnColor: '#f48a9a' };
 function loadState() {
   try { state = Object.assign(state, JSON.parse(fs.readFileSync(statePath(), 'utf8'))); } catch {}
   if (!CHARACTERS[state.character]) state.character = DEFAULT_CHARACTER; // the saved cat may have been removed
@@ -117,6 +121,57 @@ function mrEvent(kind, project, mr) {
 
 const sessionPrimed = {}; // project key -> baseline taken in this run
 
+// ---------- what to watch ----------
+// 감시하기 menu: one checkbox for GitLab MR, one per Jira source. Everything is on unless switched off.
+const GITLAB = 'gitlab';
+const jiraId = (src) => `jira:${src.key}`;
+const watching = (id) => state.watch[id] !== false;
+function setWatching(id, on) {
+  state.watch[id] = on;
+  // Switched back on: take a fresh baseline, so whatever happened while it was off doesn't flood the bubble.
+  if (on && id === GITLAB) for (const k of Object.keys(sessionPrimed)) delete sessionPrimed[k];
+  if (on && id !== GITLAB) delete jiraPrimed[id];
+  saveState();
+  refreshTrayMenu();
+  poll();
+}
+
+// ---------- Jira polling ----------
+async function jiraSearch(src) {
+  // A filter's own ORDER BY is ignored when it is used inside another query, so the newest always come first.
+  const where = src.filter ? `filter = ${Number(src.filter)}` : `(${String(src.jql).replace(/\border\s+by\b[\s\S]*$/i, '')})`;
+  const qs = new URLSearchParams({ jql: `${where} ORDER BY created DESC`, fields: 'summary,reporter', maxResults: '50' });
+  const url = `${config.jira.host}/rest/api/2/search?${qs}`;
+  const res = await net.fetch(url, { headers: { Authorization: `Bearer ${config.jira.token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
+  if (!res.ok) throw new Error(`${res.status} Jira ${src.key}`);
+  return res.json();
+}
+
+const jiraPrimed = {}; // source id -> baseline taken in this run
+
+// A key that wasn't in the list before is a new ticket. The newest 50 are fetched, and an issue's place in
+// that order never changes, so a ticket that only moves between statuses is not reported again.
+async function pollJira(src) {
+  const id = jiraId(src);
+  const { issues, total } = await jiraSearch(src);
+  const seen = new Set(state.jiraSeen[id] || []);
+  const first = !jiraPrimed[id];
+  const events = [];
+  for (const it of [...issues].reverse()) { // oldest first, like the MR events
+    if (seen.has(it.key)) continue;
+    seen.add(it.key);
+    if (first) continue;
+    events.push({
+      kind: 'jira', project: src.key, projectName: src.name, iid: it.key, ref: it.key,
+      title: it.fields.summary, author: it.fields.reporter && it.fields.reporter.displayName,
+      url: `${config.jira.host}/browse/${it.key}`,
+    });
+  }
+  state.jiraSeen[id] = [...seen].slice(-500);
+  jiraPrimed[id] = true;
+  return { events, total };
+}
+
 async function pollProject(project) {
   const enc = encodeURIComponent(project.path);
   const [opened, merged] = await Promise.all([
@@ -160,26 +215,40 @@ async function pollProject(project) {
 
 let polling = false;
 async function poll() {
-  if (polling || !config.token) return;
+  if (polling) return;
   polling = true;
-  const counts = {};
+  const lines = []; // for the cat's tooltip
+  const errors = [];
+  const emit = (events) => { for (const ev of events) { send('mr-event', ev); notify(ev); } };
   try {
-    for (const project of config.projects) {
-      try {
-        const { events, openCount } = await pollProject(project);
-        counts[project.key] = openCount;
-        dlog('poll', project.key, { events: events.map((e) => `${e.kind}!${e.iid}`) });
-        for (const ev of events) {
-          send('mr-event', ev);
-          notify(ev);
+    if (watching(GITLAB)) {
+      if (!config.token) errors.push('GitLab 토큰 없음: scripts/run-windows.sh 로 실행하거나 config.json 에 token 설정');
+      else for (const project of config.projects) {
+        try {
+          const { events, openCount } = await pollProject(project);
+          lines.push(`${project.key} 열린 MR ${openCount}개`);
+          dlog('poll', project.key, { events: events.map((e) => `${e.kind}!${e.iid}`) });
+          emit(events);
+        } catch (e) {
+          console.error('poll', project.key, e.message);
+          errors.push(`${project.key}: ${e.message}`);
         }
+      }
+    }
+    for (const src of config.jira.sources.filter((s) => watching(jiraId(s)))) {
+      if (!config.jira.token) { errors.push('Jira 토큰 없음: JIRA_PERSONAL_TOKEN 을 설정하고 scripts/run-windows.sh 로 실행'); break; }
+      try {
+        const { events, total } = await pollJira(src);
+        lines.push(`${src.key} 티켓 ${total}개`);
+        dlog('poll', jiraId(src), { events: events.map((e) => e.ref) });
+        emit(events);
       } catch (e) {
-        console.error('poll', project.key, e.message);
-        send('status', { error: `${project.key}: ${e.message}` });
+        console.error('poll', jiraId(src), e.message);
+        errors.push(`${src.key}: ${e.message}`);
       }
     }
     saveState();
-    send('status', { counts, at: Date.now() });
+    send('status', errors.length ? { error: errors.join('\n') } : { lines, at: Date.now() });
   } finally {
     polling = false;
   }
@@ -187,8 +256,8 @@ async function poll() {
 
 function notify(ev) {
   if (!Notification.isSupported() || ev.kind === 'updated') return; // commits are frequent: bubble only
-  const verb = ev.kind === 'merged' ? '머지됨 🎉' : '새 MR 🐾';
-  const n = new Notification({ title: `[${ev.project}] !${ev.iid} ${verb}`, body: ev.title, silent: true });
+  const verb = { merged: '머지됨 🎉', jira: '새 티켓 🐞' }[ev.kind] || '새 MR 🐾';
+  const n = new Notification({ title: `[${ev.project}] ${ev.ref || `!${ev.iid}`} ${verb}`, body: ev.title, silent: true });
   n.on('click', () => shell.openExternal(ev.url));
   n.show();
 }
@@ -196,6 +265,9 @@ function notify(ev) {
 // ---------- menu / tray ----------
 function projectUrl(p, st) {
   return `${config.gitlabHost}/${p.path}/-/merge_requests?sort=created_date&state=${st}`;
+}
+function jiraUrl(src) {
+  return src.filter ? `${config.jira.host}/issues/?filter=${Number(src.filter)}` : `${config.jira.host}/issues/?jql=${encodeURIComponent(src.jql)}`;
 }
 
 // ---------- yarn colour settings ----------
@@ -253,13 +325,22 @@ function buildMenu() {
       { label: `${p.key} · ${p.name} 열린 MR`, click: () => shell.openExternal(projectUrl(p, 'opened')) },
       { label: `${p.key} · ${p.name} 머지된 MR`, click: () => shell.openExternal(projectUrl(p, 'merged')) },
     ]),
+    ...config.jira.sources.map((s) => ({ label: `${s.key} · ${s.name} (Jira)`, click: () => shell.openExternal(jiraUrl(s)) })),
     { type: 'separator' },
+    {
+      label: '감시하기',
+      submenu: [
+        { label: 'GitLab MR', type: 'checkbox', checked: watching(GITLAB), click: (item) => setWatching(GITLAB, item.checked) },
+        ...config.jira.sources.map((s) => ({ label: `Jira · ${s.name}`, type: 'checkbox', checked: watching(jiraId(s)), click: (item) => setWatching(jiraId(s), item.checked) })),
+      ],
+    },
     { label: '지금 확인하기', click: () => poll() },
     {
       label: '테스트',
       submenu: [
         { label: '새 MR 이벤트', click: () => send('mr-event', { kind: 'opened', project: config.projects[0].key, projectName: config.projects[0].name, iid: 0, title: '테스트용 새 MR', author: 'meow', url: projectUrl(config.projects[0], 'opened') }) },
         { label: '새 커밋 이벤트', click: () => send('mr-event', { kind: 'updated', project: config.projects[0].key, projectName: config.projects[0].name, iid: 0, title: '테스트용 새 커밋', author: 'meow', url: projectUrl(config.projects[0], 'opened') }) },
+        ...(config.jira.sources.length ? [{ label: '새 Jira 티켓 이벤트', click: () => { const s = config.jira.sources[0]; send('mr-event', { kind: 'jira', project: s.key, projectName: s.name, iid: 'TEST-0', ref: 'TEST-0', title: '테스트용 새 티켓', author: 'meow', url: jiraUrl(s) }); } }] : []),
         { label: '머지 이벤트', click: () => send('mr-event', { kind: 'merged', project: (config.projects[1] || config.projects[0]).key, projectName: (config.projects[1] || config.projects[0]).name, iid: 0, title: '테스트용 머지', mergedBy: 'meow', url: projectUrl(config.projects[1] || config.projects[0], 'merged') }) },
         { label: '말풍선 모두 지우기', click: () => send('clear-bubbles') },
         { type: 'separator' },
@@ -307,7 +388,7 @@ function refreshTrayMenu() { if (tray) tray.setContextMenu(buildMenu()); }
 function createTray() {
   const icon = nativeImage.createFromPath(path.join(ROOT, 'assets', 'tray.png'));
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
-  tray.setToolTip('meow — MR 지킴이 고양이');
+  tray.setToolTip('meow — MR·Jira 지킴이 고양이');
   tray.setContextMenu(buildMenu());
   tray.on('click', () => {
     if (!win) return;
@@ -398,8 +479,7 @@ if (!app.requestSingleInstanceLock()) {
     win.webContents.once('did-finish-load', () => {
       // tells run-windows.sh that the cat is up
       if (process.env.MEOW_READY_FILE) try { fs.writeFileSync(process.env.MEOW_READY_FILE, ''); } catch (e) { console.error('ready file', e); }
-      if (!config.token) send('status', { error: '토큰 없음: scripts/run-windows.sh 로 실행하거나 config.json 에 token 설정' });
-      poll();
+      poll(); // a missing token comes back as an error status
       setInterval(poll, Math.max(20, config.pollSeconds) * 1000);
     });
   });

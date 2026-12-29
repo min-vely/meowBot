@@ -628,9 +628,9 @@ function renderBubble(message) {
   if (!pending.length && !message) { bubbleHtml = null; return; } // the old rows stay on it while it leaves
   // pending is newest first; on the bubble the newest goes to the bottom and older ones move up
   const rows = pending.slice(0, MAX_SHOWN).map((ev, i) => `
-    <div class="mr" data-i="${i}" data-tip="${esc(ev.projectName)} !${ev.iid} — ${esc(ev.title)}&#10;${esc(ev.kind === 'merged' ? `merged by ${ev.mergedBy || '?'}` : `by ${ev.author || '?'}`)}">
+    <div class="mr" data-i="${i}" data-tip="${esc(ev.projectName)} ${esc(ref(ev))} — ${esc(ev.title)}&#10;${esc(ev.kind === 'merged' ? `merged by ${ev.mergedBy || '?'}` : `by ${ev.author || '?'}`)}">
       <span class="tag ${esc(ev.project)}">${esc(ev.project)}</span>
-      <span class="kind ${ev.kind}">${KIND_LABEL[ev.kind] || ev.kind} !${ev.iid}</span>
+      <span class="kind ${ev.kind}">${KIND_LABEL[ev.kind] || ev.kind} ${esc(ref(ev))}</span>
       <span class="title">${esc(ev.title)}</span>
     </div>`).reverse().join('');
   const more = pending.length > MAX_SHOWN ? `<div class="more">+${pending.length - MAX_SHOWN}개 더</div>` : '';
@@ -652,7 +652,8 @@ listEl.addEventListener('click', (e) => {
 listEl.addEventListener('contextmenu', (e) => { e.preventDefault(); takeRow(e); }); // seen it: no link
 bubble.querySelector('.close').addEventListener('click', () => { pending.length = 0; renderBubble(); });
 
-const KIND_LABEL = { opened: '새 MR', merged: '머지', updated: '새 커밋' };
+const KIND_LABEL = { opened: '새 MR', merged: '머지', updated: '새 커밋', jira: '새 티켓' };
+const ref = (ev) => ev.ref || `!${ev.iid}`; // Jira tickets carry their key (PRISM-1435), MRs only an iid
 
 function onMrEvent(ev) {
   if (leaving) return;
@@ -895,12 +896,13 @@ if (api.onStatus) {
   api.onStatus((st) => {
     if (st.error) {
       window.Rig.setStatus('err');
-      catEl.dataset.tip = `GitLab 연결 오류\n${st.error}`;
+      catEl.dataset.tip = `연결 오류\n${st.error}`;
       if (/토큰/.test(st.error)) renderBubble(st.error);
     } else {
       window.Rig.setStatus('ok');
-      const counts = Object.entries(st.counts || {}).map(([k, v]) => `${k} 열린 MR ${v}개`)
-        .reduce((s, c, i) => s + (i === 0 ? '' : i % 2 ? ' · ' : '\n') + c, ''); // two projects per line
+      const lines = st.lines || [];
+      const counts = lines.length ? lines.reduce((s, c, i) => s + (i === 0 ? '' : i % 2 ? ' · ' : '\n') + c, '') // two per line
+        : '감시하는 곳 없음 (우클릭 → 감시하기)';
       catEl.dataset.tip = `${counts}\n마지막 확인 ${new Date(st.at).toLocaleTimeString()}`;
     }
   });

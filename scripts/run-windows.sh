@@ -34,14 +34,17 @@ fi
 
 TOKEN="${MEOW_GITLAB_TOKEN:-$(glab config get token --host "$HOST" 2>/dev/null || true)}"
 [ -z "$TOKEN" ] && echo "warning: no GitLab token (glab auth login --hostname $HOST)" >&2
+# Jira personal access token: env > ~/.bashrc. Autostart runs a non-interactive shell that skips ~/.bashrc,
+# so ask an interactive one for it (only the last line: ~/.bashrc may print something first).
+JIRA_TOKEN="${MEOW_JIRA_TOKEN:-${JIRA_PERSONAL_TOKEN:-$(bash -ic 'printf "\n%s" "${JIRA_PERSONAL_TOKEN:-}"' 2>/dev/null </dev/null | tail -n1)}}"
 
 # The app writes this file once the cat's window has loaded. A process that merely exists proves nothing:
 # right after login it can hang without ever showing the cat, so then it is started again.
 READY="$DEST/.ready"
 for try in 1 2 3; do
   rm -f "$READY"
-  MEOW_READY_FILE="$WIN_LOCAL\\meow\\.ready" MEOW_DEBUG="${MEOW_DEBUG:-}" MEOW_GITLAB_TOKEN="$TOKEN" \
-    WSLENV="MEOW_READY_FILE:MEOW_GITLAB_TOKEN:MEOW_DEBUG${WSLENV:+:$WSLENV}" \
+  MEOW_READY_FILE="$WIN_LOCAL\\meow\\.ready" MEOW_DEBUG="${MEOW_DEBUG:-}" MEOW_GITLAB_TOKEN="$TOKEN" MEOW_JIRA_TOKEN="$JIRA_TOKEN" \
+    WSLENV="MEOW_READY_FILE:MEOW_GITLAB_TOKEN:MEOW_JIRA_TOKEN:MEOW_DEBUG${WSLENV:+:$WSLENV}" \
     powershell.exe -NoProfile -Command "Start-Process -FilePath '$WIN_LOCAL\\meow\\node_modules\\electron\\dist\\electron.exe' -ArgumentList '.' -WorkingDirectory '$WIN_LOCAL\\meow'" </dev/null >/dev/null 2>&1 || true
   for _ in $(seq 60); do
     if [ -f "$READY" ]; then echo "$(date '+%F %T') meow is running 🐱  (right-click the cat for the menu)"; exit 0; fi
