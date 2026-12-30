@@ -256,7 +256,7 @@ async function poll() {
 
 function notify(ev) {
   if (!Notification.isSupported() || ev.kind === 'updated') return; // commits are frequent: bubble only
-  const verb = { merged: '머지됨 🎉', jira: '새 티켓 🐞' }[ev.kind] || '새 MR 🐾';
+  const verb = { merged: '머지됨 🎉', jira: '새 티켓' }[ev.kind] || '새 MR 🐾';
   const n = new Notification({ title: `[${ev.project}] ${ev.ref || `!${ev.iid}`} ${verb}`, body: ev.title, silent: true });
   n.on('click', () => shell.openExternal(ev.url));
   n.show();
